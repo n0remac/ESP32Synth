@@ -3,6 +3,10 @@
 #include <driver/i2s.h>
 #include <math.h>
 
+#include "ControlState.h"
+#include "NetworkControl.h"
+#include "SynthEngine.h"
+
 namespace {
 
 constexpr uint8_t RIBBON_PIN = 33;
@@ -19,9 +23,10 @@ constexpr int PRESS_ON_THRESHOLD = 80;
 constexpr int PRESS_OFF_THRESHOLD = 40;
 
 constexpr int SAMPLE_COUNT = 16;
-constexpr uint32_t CONTROL_INTERVAL_MS = 4;
-constexpr uint32_t DISPLAY_INTERVAL_MS = 30;
-constexpr uint32_t LOG_INTERVAL_MS = 100;
+constexpr uint32_t RIBBON_TASK_INTERVAL_MS = 4;
+constexpr uint32_t DISPLAY_TASK_INTERVAL_MS = 30;
+constexpr uint32_t NETWORK_TASK_INTERVAL_MS = 2;
+constexpr uint32_t LOG_INTERVAL_MS = 250;
 
 // ESP32 -> MAX98357 I2S connections.
 constexpr gpio_num_t I2S_BCLK = GPIO_NUM_17;
@@ -32,255 +37,34 @@ constexpr int SAMPLE_RATE = 44100;
 constexpr int BUFFER_FRAMES = 128;
 constexpr float MIN_FREQUENCY_HZ = 110.0F;
 constexpr float MAX_FREQUENCY_HZ = 1760.0F;
-constexpr float PLAY_AMPLITUDE = 0.12F;
 
-enum class Waveform : uint8_t {
-    Sine,
-    Triangle,
-    Sawtooth,
-    Square,
-    Count
+struct RibbonReading {
+    int raw;
+    int percent;
+    float frequencyHz;
+    bool pressed;
 };
 
 TFT_eSPI display;
+ControlState controlState;
+NetworkControl networkControl(controlState);
+SynthEngine synthEngine(SAMPLE_RATE, BUFFER_FRAMES);
 
 bool ribbonPressed = false;
 bool lastButtonReading = HIGH;
 bool stableButtonState = HIGH;
 uint32_t lastButtonChange = 0;
-float filteredRibbon = 0.0F;
-bool ribbonFilterInitialized = false;
-float stableRibbon = 0.0F;
-bool stableRibbonInitialized = false;
-uint32_t lastControlUpdate = 0;
-uint32_t lastDisplayUpdate = 0;
-uint32_t lastLogUpdate = 0;
-
-volatile float targetFrequency = MIN_FREQUENCY_HZ;
-volatile float targetAmplitude = 0.0F;
-volatile Waveform targetWaveform = Waveform::Sine;
-portMUX_TYPE audioMux = portMUX_INITIALIZER_UNLOCKED;
+float filteredDisplayRibbon = 0.0F;
+bool displayRibbonFilterInitialized = false;
+RibbonReading latestRibbonReading = {
+    0,
+    0,
+    MIN_FREQUENCY_HZ,
+    false
+};
+portMUX_TYPE ribbonReadingMux = portMUX_INITIALIZER_UNLOCKED;
 
 int16_t audioSamples[BUFFER_FRAMES * 2];
-
-esp_err_t setupI2S();
-void audioTask(void *parameter);
-void writeWaveformChunk(
-    float frequency,
-    float amplitude,
-    Waveform waveform,
-    float &phase
-);
-
-const char *waveformName(Waveform waveform) {
-    switch (waveform) {
-        case Waveform::Sine:
-            return "SINE";
-        case Waveform::Triangle:
-            return "TRIANGLE";
-        case Waveform::Sawtooth:
-            return "SAWTOOTH";
-        case Waveform::Square:
-            return "SQUARE";
-        default:
-            return "UNKNOWN";
-    }
-}
-
-Waveform readWaveform() {
-    Waveform waveform;
-
-    portENTER_CRITICAL(&audioMux);
-    waveform = targetWaveform;
-    portEXIT_CRITICAL(&audioMux);
-
-    return waveform;
-}
-
-void updateWaveformButton(uint32_t now) {
-    const bool reading = digitalRead(WAVEFORM_BUTTON_PIN);
-
-    if (reading != lastButtonReading) {
-        lastButtonReading = reading;
-        lastButtonChange = now;
-    }
-
-    if (
-        now - lastButtonChange >= BUTTON_DEBOUNCE_MS &&
-        reading != stableButtonState
-    ) {
-        stableButtonState = reading;
-
-        if (stableButtonState == LOW) {
-            portENTER_CRITICAL(&audioMux);
-            const uint8_t next =
-                (static_cast<uint8_t>(targetWaveform) + 1) %
-                static_cast<uint8_t>(Waveform::Count);
-            targetWaveform = static_cast<Waveform>(next);
-            portEXIT_CRITICAL(&audioMux);
-
-            Serial.printf(
-                "Waveform changed to %s\n",
-                waveformName(readWaveform())
-            );
-        }
-    }
-}
-
-int readRibbonAveraged() {
-    uint32_t total = 0;
-
-    for (int sample = 0; sample < SAMPLE_COUNT; ++sample) {
-        total += analogRead(RIBBON_PIN);
-        delayMicroseconds(50);
-    }
-
-    return static_cast<int>(total / SAMPLE_COUNT);
-}
-
-float filterRibbon(int raw) {
-    if (!ribbonFilterInitialized) {
-        filteredRibbon = static_cast<float>(raw);
-        ribbonFilterInitialized = true;
-        return filteredRibbon;
-    }
-
-    const float difference =
-        fabsf(static_cast<float>(raw) - filteredRibbon);
-
-    float alpha;
-
-    if (difference > 80.0F) {
-        // Large finger movement: respond very quickly.
-        alpha = 0.60F;
-    } else if (difference > 20.0F) {
-        // Normal movement.
-        alpha = 0.25F;
-    } else {
-        // Finger appears stationary: suppress ADC noise.
-        alpha = 0.02F;
-    }
-
-    filteredRibbon +=
-        alpha * (static_cast<float>(raw) - filteredRibbon);
-
-    return filteredRibbon;
-}
-
-float stabilizeRibbon(float filtered) {
-    if (!stableRibbonInitialized) {
-        stableRibbon = filtered;
-        stableRibbonInitialized = true;
-        return stableRibbon;
-    }
-
-    constexpr float HOLD_THRESHOLD = 6.0F;
-    const float difference = filtered - stableRibbon;
-
-    if (difference > HOLD_THRESHOLD) {
-        stableRibbon += difference - HOLD_THRESHOLD;
-    } else if (difference < -HOLD_THRESHOLD) {
-        stableRibbon += difference + HOLD_THRESHOLD;
-    }
-
-    return stableRibbon;
-}
-
-int rawToPercent(int raw) {
-    const int constrainedRaw = constrain(raw, RIBBON_MIN, RIBBON_MAX);
-
-    const long scaled =
-        static_cast<long>(constrainedRaw - RIBBON_MIN) * 100L /
-        static_cast<long>(RIBBON_MAX - RIBBON_MIN);
-
-    return constrain(static_cast<int>(scaled), 0, 100);
-}
-
-float rawToFrequency(float raw) {
-    const float constrainedRaw =
-        constrain(
-            raw,
-            static_cast<float>(RIBBON_MIN),
-            static_cast<float>(RIBBON_MAX)
-        );
-
-    const float position =
-        (constrainedRaw - static_cast<float>(RIBBON_MIN)) /
-        static_cast<float>(RIBBON_MAX - RIBBON_MIN);
-
-    return MIN_FREQUENCY_HZ *
-           powf(MAX_FREQUENCY_HZ / MIN_FREQUENCY_HZ, position);
-}
-
-void drawStaticInterface() {
-    display.fillScreen(TFT_BLACK);
-    display.setTextDatum(MC_DATUM);
-
-    display.setTextColor(TFT_WHITE, TFT_BLACK);
-    display.setTextSize(1);
-    display.drawString("RIBBON POSITION", 120, 12);
-
-    // Border surrounding the position bar.
-    display.drawRect(15, 105, 210, 20, TFT_WHITE);
-}
-
-void drawReading(
-    int raw,
-    int percent,
-    float frequency,
-    bool pressed,
-    Waveform waveform
-) {
-    // Clear only the changing text area.
-    display.fillRect(0, 27, 240, 70, TFT_BLACK);
-
-    char percentText[12];
-    snprintf(percentText, sizeof(percentText), "%d%%", percent);
-
-    display.setTextDatum(MC_DATUM);
-    display.setTextColor(TFT_CYAN, TFT_BLACK);
-    display.setTextSize(4);
-    display.drawString(percentText, 120, 55);
-
-    char statusText[64];
-    if (pressed) {
-        snprintf(
-            statusText,
-            sizeof(statusText),
-            "%s  RAW:%d  %.0f Hz  PLAY",
-            waveformName(waveform),
-            raw,
-            frequency
-        );
-    } else {
-        snprintf(
-            statusText,
-            sizeof(statusText),
-            "%s  RAW:%d  RELEASED",
-            waveformName(waveform),
-            raw
-        );
-    }
-
-    display.setTextColor(TFT_WHITE, TFT_BLACK);
-    display.setTextSize(1);
-    display.drawString(statusText, 120, 88);
-
-    // Clear the inside of the bar.
-    display.fillRect(18, 108, 204, 14, TFT_DARKGREY);
-
-    const int filledWidth = map(percent, 0, 100, 0, 204);
-
-    if (filledWidth > 0) {
-        display.fillRect(
-            18,
-            108,
-            filledWidth,
-            14,
-            pressed ? TFT_GREEN : TFT_DARKGREY
-        );
-    }
-}
 
 esp_err_t setupI2S() {
     i2s_config_t config = {};
@@ -315,91 +99,261 @@ esp_err_t setupI2S() {
     return result;
 }
 
-float waveformValue(Waveform waveform, float phase) {
-    switch (waveform) {
-        case Waveform::Sine:
-            return sinf(phase);
-        case Waveform::Triangle:
-            return (2.0F / PI) * asinf(sinf(phase));
-        case Waveform::Sawtooth:
-            return (phase / PI) - 1.0F;
-        case Waveform::Square:
-            return phase < PI ? 1.0F : -1.0F;
-        default:
-            return 0.0F;
-    }
-}
-
-void writeWaveformChunk(
-    float frequency,
-    float amplitude,
-    Waveform waveform,
-    float &phase
-) {
-    constexpr float PHASE_CYCLE = 2.0F * PI;
-    const float phaseIncrement =
-        PHASE_CYCLE * frequency / static_cast<float>(SAMPLE_RATE);
-
-    for (int frame = 0; frame < BUFFER_FRAMES; ++frame) {
-        const int16_t sample =
-            static_cast<int16_t>(
-                waveformValue(waveform, phase) * amplitude * 32767.0F
-            );
-
-        audioSamples[frame * 2] = sample;
-        audioSamples[frame * 2 + 1] = sample;
-
-        phase += phaseIncrement;
-        if (phase >= PHASE_CYCLE) {
-            phase -= PHASE_CYCLE;
-        }
-    }
-
-    size_t bytesWritten = 0;
-    i2s_write(
-        I2S_NUM_0,
-        audioSamples,
-        sizeof(audioSamples),
-        &bytesWritten,
-        portMAX_DELAY
-    );
-}
-
 void audioTask(void *parameter) {
     (void)parameter;
 
-    float phase = 0.0F;
-    float frequency = targetFrequency;
-    float amplitude = 0.0F;
-    Waveform waveform = Waveform::Sine;
-    bool wasPlaying = false;
+    while (true) {
+        const SynthSettings settings = controlState.snapshot();
+        synthEngine.render(settings, audioSamples);
+
+        size_t bytesWritten = 0;
+        i2s_write(
+            I2S_NUM_0,
+            audioSamples,
+            sizeof(audioSamples),
+            &bytesWritten,
+            portMAX_DELAY
+        );
+    }
+}
+
+void updateWaveformButton(uint32_t now) {
+    const bool reading = digitalRead(WAVEFORM_BUTTON_PIN);
+
+    if (reading != lastButtonReading) {
+        lastButtonReading = reading;
+        lastButtonChange = now;
+    }
+
+    if (
+        now - lastButtonChange >= BUTTON_DEBOUNCE_MS &&
+        reading != stableButtonState
+    ) {
+        stableButtonState = reading;
+
+        if (stableButtonState == LOW) {
+            const Waveform waveform = controlState.cycleWaveform(0);
+            Serial.printf(
+                "Oscillator 1 waveform changed to %s\n",
+                waveformName(waveform)
+            );
+        }
+    }
+}
+
+int readRibbonAveraged() {
+    uint32_t total = 0;
+
+    for (int sample = 0; sample < SAMPLE_COUNT; ++sample) {
+        total += analogRead(RIBBON_PIN);
+        delayMicroseconds(50);
+    }
+
+    return static_cast<int>(total / SAMPLE_COUNT);
+}
+
+float filterDisplayRibbon(int raw) {
+    if (!displayRibbonFilterInitialized) {
+        filteredDisplayRibbon = static_cast<float>(raw);
+        displayRibbonFilterInitialized = true;
+        return filteredDisplayRibbon;
+    }
+
+    const float difference =
+        fabsf(static_cast<float>(raw) - filteredDisplayRibbon);
+
+    float alpha;
+    if (difference > 80.0F) {
+        alpha = 0.60F;
+    } else if (difference > 20.0F) {
+        alpha = 0.25F;
+    } else {
+        alpha = 0.02F;
+    }
+
+    filteredDisplayRibbon +=
+        alpha * (static_cast<float>(raw) - filteredDisplayRibbon);
+    return filteredDisplayRibbon;
+}
+
+int rawToPercent(int raw) {
+    const int constrainedRaw = constrain(raw, RIBBON_MIN, RIBBON_MAX);
+    const long scaled =
+        static_cast<long>(constrainedRaw - RIBBON_MIN) * 100L /
+        static_cast<long>(RIBBON_MAX - RIBBON_MIN);
+    return constrain(static_cast<int>(scaled), 0, 100);
+}
+
+float percentToFrequency(int percent) {
+    const float position =
+        static_cast<float>(constrain(percent, 0, 100)) / 100.0F;
+    return MIN_FREQUENCY_HZ *
+           powf(MAX_FREQUENCY_HZ / MIN_FREQUENCY_HZ, position);
+}
+
+void publishRibbonReading(const RibbonReading &reading) {
+    portENTER_CRITICAL(&ribbonReadingMux);
+    latestRibbonReading = reading;
+    portEXIT_CRITICAL(&ribbonReadingMux);
+}
+
+RibbonReading snapshotRibbonReading() {
+    RibbonReading reading;
+
+    portENTER_CRITICAL(&ribbonReadingMux);
+    reading = latestRibbonReading;
+    portEXIT_CRITICAL(&ribbonReadingMux);
+
+    return reading;
+}
+
+void drawStaticInterface() {
+    display.fillScreen(TFT_BLACK);
+    display.setTextDatum(MC_DATUM);
+    display.setTextColor(TFT_WHITE, TFT_BLACK);
+    display.setTextSize(1);
+    display.drawString("SYNTHSUIT // 4 OSC", 120, 12);
+    display.drawRect(15, 105, 210, 20, TFT_WHITE);
+}
+
+void drawReading(
+    int percent,
+    float frequency,
+    bool pressed,
+    const SynthSettings &settings
+) {
+    display.fillRect(0, 27, 240, 70, TFT_BLACK);
+
+    char percentText[12];
+    snprintf(percentText, sizeof(percentText), "%d%%", percent);
+
+    display.setTextDatum(MC_DATUM);
+    display.setTextColor(TFT_CYAN, TFT_BLACK);
+    display.setTextSize(4);
+    display.drawString(percentText, 120, 52);
+
+    char statusText[80];
+    snprintf(
+        statusText,
+        sizeof(statusText),
+        "OSC1:%s  %.0fHz  %s",
+        waveformName(settings.oscillators[0].waveform),
+        frequency,
+        pressed ? "PLAY" : "RELEASED"
+    );
+
+    display.setTextColor(TFT_WHITE, TFT_BLACK);
+    display.setTextSize(1);
+    display.drawString(statusText, 120, 83);
+
+    char networkText[48];
+    snprintf(
+        networkText,
+        sizeof(networkText),
+        "NET:%s  LPF:%.0fHz",
+        networkControl.address().c_str(),
+        settings.filter.cutoffHz
+    );
+    display.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+    display.drawString(networkText, 120, 94);
+
+    display.fillRect(18, 108, 204, 14, TFT_DARKGREY);
+    const int filledWidth = map(percent, 0, 100, 0, 204);
+    if (filledWidth > 0) {
+        display.fillRect(
+            18,
+            108,
+            filledWidth,
+            14,
+            pressed ? TFT_GREEN : TFT_DARKGREY
+        );
+    }
+}
+
+void ribbonTask(void *parameter) {
+    (void)parameter;
+
+    TickType_t nextWake = xTaskGetTickCount();
 
     while (true) {
-        float requestedFrequency;
-        float requestedAmplitude;
-        Waveform requestedWaveform;
+        updateWaveformButton(millis());
 
-        portENTER_CRITICAL(&audioMux);
-        requestedFrequency = targetFrequency;
-        requestedAmplitude = targetAmplitude;
-        requestedWaveform = targetWaveform;
-        portEXIT_CRITICAL(&audioMux);
+        const int raw = readRibbonAveraged();
 
-        const bool isPlaying = requestedAmplitude > 0.0F;
-
-        // Pitch changes are immediate. Resetting phase on note-on starts the
-        // waveform from a consistent point.
-        frequency = requestedFrequency;
-        waveform = requestedWaveform;
-        if (isPlaying && !wasPlaying) {
-            phase = 0.0F;
+        // This is the original direct ribbon gate path: averaging and
+        // hysteresis only, with no pitch interpolation.
+        if (ribbonPressed) {
+            ribbonPressed = raw > PRESS_OFF_THRESHOLD;
+        } else {
+            ribbonPressed = raw >= PRESS_ON_THRESHOLD;
         }
 
-        // A roughly 10 ms amplitude ramp avoids clicks without feeling slow.
-        amplitude += 0.25F * (requestedAmplitude - amplitude);
-        wasPlaying = isPlaying;
+        const int percent = rawToPercent(raw);
+        const float frequency = percentToFrequency(percent);
 
-        writeWaveformChunk(frequency, amplitude, waveform, phase);
+        controlState.setRibbon(frequency, ribbonPressed);
+        publishRibbonReading({
+            raw,
+            percent,
+            frequency,
+            ribbonPressed
+        });
+
+        vTaskDelayUntil(
+            &nextWake,
+            pdMS_TO_TICKS(RIBBON_TASK_INTERVAL_MS)
+        );
+    }
+}
+
+void displayTask(void *parameter) {
+    (void)parameter;
+
+    TickType_t nextWake = xTaskGetTickCount();
+    uint32_t lastLogUpdate = 0;
+
+    while (true) {
+        const RibbonReading reading = snapshotRibbonReading();
+        const int displayPercent = rawToPercent(
+            static_cast<int>(filterDisplayRibbon(reading.raw))
+        );
+        const SynthSettings settings = controlState.snapshot();
+
+        drawReading(
+            displayPercent,
+            reading.frequencyHz,
+            reading.pressed,
+            settings
+        );
+
+        const uint32_t now = millis();
+        if (now - lastLogUpdate >= LOG_INTERVAL_MS) {
+            lastLogUpdate = now;
+            Serial.printf(
+                "raw=%d frequency=%.1f gate=%s osc1=%s filter=%.0fHz\n",
+                reading.raw,
+                reading.frequencyHz,
+                reading.pressed ? "on" : "off",
+                waveformName(settings.oscillators[0].waveform),
+                settings.filter.cutoffHz
+            );
+        }
+
+        vTaskDelayUntil(
+            &nextWake,
+            pdMS_TO_TICKS(DISPLAY_TASK_INTERVAL_MS)
+        );
+    }
+}
+
+void networkTask(void *parameter) {
+    (void)parameter;
+
+    networkControl.begin();
+
+    while (true) {
+        networkControl.loop();
+        vTaskDelay(pdMS_TO_TICKS(NETWORK_TASK_INTERVAL_MS));
     }
 }
 
@@ -410,19 +364,13 @@ void setup() {
 
     pinMode(RIBBON_PIN, INPUT);
     pinMode(WAVEFORM_BUTTON_PIN, INPUT);
-
-    // Original ESP32 ADC resolution is 12 bits: 0–4095.
     analogReadResolution(12);
-
-    // Widest available ADC input range.
     analogSetPinAttenuation(RIBBON_PIN, ADC_11db);
 
     display.init();
-    display.setRotation(1);  // Landscape: 240 × 135
-
+    display.setRotation(1);
     pinMode(TFT_BL, OUTPUT);
     digitalWrite(TFT_BL, TFT_BACKLIGHT_ON);
-
     drawStaticInterface();
 
     const esp_err_t i2sResult = setupI2S();
@@ -433,14 +381,14 @@ void setup() {
             "audio",
             4096,
             nullptr,
-            2,
+            4,
             nullptr,
-            0
+            1
         );
     }
 
     Serial.println();
-    Serial.println("Ribbon I2S synthesizer started");
+    Serial.println("Synthsuit four-oscillator synthesizer started");
     Serial.printf(
         "I2S setup: %s (%d)\n",
         i2sResult == ESP_OK ? "ready" : "failed",
@@ -452,70 +400,57 @@ void setup() {
         static_cast<long>(audioTaskResult)
     );
 
-    // A short startup tone verifies the I2S wiring independently of the ribbon.
+    // A short startup tone verifies the I2S wiring.
     if (audioTaskResult == pdPASS) {
-        Serial.println("Playing 440 Hz startup test tone");
-
-        portENTER_CRITICAL(&audioMux);
-        targetFrequency = 440.0F;
-        targetAmplitude = PLAY_AMPLITUDE;
-        portEXIT_CRITICAL(&audioMux);
-
-        delay(1000);
-
-        portENTER_CRITICAL(&audioMux);
-        targetAmplitude = 0.0F;
-        portEXIT_CRITICAL(&audioMux);
+        SynthSettings settings = controlState.snapshot();
+        controlState.setRibbon(440.0F, true);
+        delay(500);
+        controlState.setRibbon(settings.baseFrequencyHz, false);
     }
+
+    const BaseType_t ribbonTaskResult = xTaskCreatePinnedToCore(
+        ribbonTask,
+        "ribbon",
+        3072,
+        nullptr,
+        3,
+        nullptr,
+        1
+    );
+    const BaseType_t displayTaskResult = xTaskCreatePinnedToCore(
+        displayTask,
+        "display",
+        4096,
+        nullptr,
+        1,
+        nullptr,
+        0
+    );
+    const BaseType_t networkTaskResult = xTaskCreatePinnedToCore(
+        networkTask,
+        "network",
+        8192,
+        nullptr,
+        1,
+        nullptr,
+        0
+    );
+
+    Serial.printf(
+        "Ribbon task: %s\n",
+        ribbonTaskResult == pdPASS ? "running" : "failed"
+    );
+    Serial.printf(
+        "Display task: %s\n",
+        displayTaskResult == pdPASS ? "running" : "failed"
+    );
+    Serial.printf(
+        "Network task: %s\n",
+        networkTaskResult == pdPASS ? "running" : "failed"
+    );
 }
 
 void loop() {
-    const uint32_t now = millis();
-
-    if (now - lastControlUpdate < CONTROL_INTERVAL_MS) {
-        return;
-    }
-
-    lastControlUpdate = now;
-    updateWaveformButton(now);
-
-    const int raw = readRibbonAveraged();
-    const float smoothRaw = filterRibbon(raw);
-    const float pitchRaw = stabilizeRibbon(smoothRaw);
-
-    // Hysteresis prevents noisy ADC values from rapidly starting and stopping.
-    if (ribbonPressed) {
-        ribbonPressed = raw > PRESS_OFF_THRESHOLD;
-    } else {
-        ribbonPressed = raw >= PRESS_ON_THRESHOLD;
-    }
-
-    // The display may use integer percentages, but pitch remains continuous.
-    const int percent = rawToPercent(static_cast<int>(smoothRaw));
-
-    const float frequency = rawToFrequency(pitchRaw);
-    const float amplitude = ribbonPressed ? PLAY_AMPLITUDE : 0.0F;
-    const Waveform waveform = readWaveform();
-
-    portENTER_CRITICAL(&audioMux);
-    targetFrequency = frequency;
-    targetAmplitude = amplitude;
-    portEXIT_CRITICAL(&audioMux);
-
-    if (now - lastDisplayUpdate >= DISPLAY_INTERVAL_MS) {
-        lastDisplayUpdate = now;
-        drawReading(raw, percent, frequency, ribbonPressed, waveform);
-    }
-
-    if (now - lastLogUpdate >= LOG_INTERVAL_MS) {
-        lastLogUpdate = now;
-        Serial.printf(
-            "raw=%d percent=%d frequency=%.1f waveform=%s state=%s\n",
-            raw,
-            percent,
-            frequency,
-            waveformName(waveform),
-            ribbonPressed ? "PLAY" : "RELEASED"
-        );
-    }
+    // Runtime work is owned by dedicated tasks. Keep Arduino's loop task idle.
+    vTaskDelay(pdMS_TO_TICKS(1000));
 }

@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta
+      name="description"
+      content="Local control surface for the Synthsuit ESP32 synthesizer."
+    >
+    <title>Synthsuit Control Surface</title>
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <div class="noise" aria-hidden="true"></div>
+    <main class="shell">
+      <header class="masthead">
+        <div>
+          <p class="eyebrow">ESP32 INSTRUMENT / LOCAL CONTROL</p>
+          <h1>SYNTH<span>SUIT</span></h1>
+        </div>
+        <div class="connection-panel">
+          <label for="device-address">DEVICE ADDRESS</label>
+          <div class="address-row">
+            <input
+              id="device-address"
+              type="url"
+              value="http://synthsuit.local"
+              spellcheck="false"
+              autocomplete="off"
+            >
+            <button id="connect-button" class="connect-button" type="button">
+              CONNECT
+            </button>
+          </div>
+          <div class="connection-state">
+            <span id="status-light" class="status-light"></span>
+            <span id="connection-label">OFFLINE</span>
+            <span id="device-ip">—</span>
+          </div>
+        </div>
+      </header>
+
+      <section class="readout" aria-label="Instrument status">
+        <div>
+          <span class="readout-label">RIBBON PITCH</span>
+          <strong id="pitch-readout">— Hz</strong>
+        </div>
+        <div>
+          <span class="readout-label">VOICE</span>
+          <strong id="gate-readout">RELEASED</strong>
+        </div>
+        <div class="master-control">
+          <div class="control-heading">
+            <span class="readout-label">MASTER</span>
+            <output id="master-output">12%</output>
+          </div>
+          <input
+            id="master-level"
+            type="range"
+            min="0"
+            max="0.5"
+            step="0.005"
+            value="0.12"
+          >
+        </div>
+      </section>
+
+      <section aria-labelledby="oscillator-heading">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">SOUND SOURCES</p>
+            <h2 id="oscillator-heading">FOUR OSCILLATORS</h2>
+          </div>
+          <p>Each voice follows the ribbon pitch with its own octave offset.</p>
+        </div>
+        <div id="oscillator-grid" class="oscillator-grid"></div>
+      </section>
+
+      <section class="filter-panel" aria-labelledby="filter-heading">
+        <div class="filter-copy">
+          <p class="eyebrow">SHARED SIGNAL PATH</p>
+          <h2 id="filter-heading">LOW-PASS FILTER</h2>
+          <p>
+            The combined output of all four oscillators passes through this
+            filter before reaching the amplifier.
+          </p>
+          <div class="signal-path" aria-label="Signal path">
+            <span>OSC × 4</span><i></i><span>MIX</span><i></i>
+            <span class="active">LPF</span><i></i><span>OUT</span>
+          </div>
+        </div>
+        <div class="filter-controls">
+          <label class="large-slider">
+            <span>
+              <b>CUTOFF</b>
+              <output id="cutoff-output">8.00 kHz</output>
+            </span>
+            <input
+              id="filter-cutoff"
+              type="range"
+              min="0"
+              max="1000"
+              step="1"
+              value="803"
+            >
+          </label>
+          <label class="large-slider">
+            <span>
+              <b>RESONANCE</b>
+              <output id="resonance-output">10%</output>
+            </span>
+            <input
+              id="filter-resonance"
+              type="range"
+              min="0"
+              max="1"
+              step="0.01"
+              value="0.1"
+            >
+          </label>
+        </div>
+      </section>
+
+      <footer>
+        <span>SYNTHSUIT CONTROL PROTOCOL v1</span>
+        <span id="save-state">CONNECT TO BEGIN</span>
+      </footer>
+    </main>
+
+    <template id="oscillator-template">
+      <article class="oscillator-card">
+        <header>
+          <div>
+            <span class="osc-number"></span>
+            <h3>OSCILLATOR</h3>
+          </div>
+          <label class="power-toggle">
+            <input class="osc-enabled" type="checkbox">
+            <span>ON</span>
+          </label>
+        </header>
+
+        <fieldset>
+          <legend>WAVEFORM</legend>
+          <div class="choice-grid waveform-choices">
+            <button type="button" data-value="sine">SINE</button>
+            <button type="button" data-value="triangle">TRI</button>
+            <button type="button" data-value="sawtooth">SAW</button>
+            <button type="button" data-value="square">SQR</button>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>OCTAVE</legend>
+          <div class="choice-grid octave-choices">
+            <button type="button" data-value="-2">−2</button>
+            <button type="button" data-value="-1">−1</button>
+            <button type="button" data-value="0">0</button>
+            <button type="button" data-value="1">+1</button>
+          </div>
+        </fieldset>
+
+        <label class="level-control">
+          <span>
+            <b>LEVEL</b>
+            <output class="level-output">0%</output>
+          </span>
+          <input
+            class="osc-level"
+            type="range"
+            min="0"
+            max="1"
+            step="0.01"
+            value="0"
+          >
+        </label>
+      </article>
+    </template>
+
+    <script src="app.js"></script>
+  </body>
+</html>
+

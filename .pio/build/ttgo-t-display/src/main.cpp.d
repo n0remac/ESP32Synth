@@ -178,4 +178,70 @@
  /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/hal/include/hal/i2s_types.h \
  /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/driver/include/driver/periph_ctrl.h \
  /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/driver/include/driver/adc.h \
- /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/hal/include/hal/adc_types.h
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/hal/include/hal/adc_types.h \
+ include/ControlState.h include/SynthTypes.h include/NetworkControl.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/libraries/WebServer/src/WebServer.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/libraries/WiFi/src/WiFi.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/cores/esp32/IPv6Address.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/libraries/WiFi/src/WiFiType.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/esp_wifi/include/esp_wifi_types.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/esp_wifi/include/esp_private/esp_wifi_types_private.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/esp_hw_support/include/esp_interface.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/esp_event/include/esp_event_base.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/libraries/WiFi/src/WiFiSTA.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/libraries/WiFi/src/WiFiGeneric.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/esp_event/include/esp_event.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/esp_event/include/esp_event_base.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/esp_event/include/esp_event_legacy.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/esp_netif/include/esp_netif.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/esp_netif/include/esp_netif_ip_addr.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/esp_netif/include/esp_netif_types.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/esp_netif/include/esp_netif_defaults.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/esp_eth/include/esp_eth_netif_glue.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/esp_eth/include/esp_eth.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/esp_eth/include/esp_eth_com.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/hal/include/hal/eth_types.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/esp_eth/include/esp_eth_mac.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/esp_eth/include/esp_eth_phy.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/tcpip_adapter/include/tcpip_adapter.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/tcpip_adapter/include/tcpip_adapter_types.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/lwip/lwip/src/include/lwip/ip_addr.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/lwip/lwip/src/include/lwip/opt.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/lwip/port/esp32/include/lwipopts.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/newlib/platform_include/sys/ioctl.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/esp_system/include/esp_task.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/freertos/include/esp_additions/freertos/FreeRTOSConfig.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/lwip/port/esp32/include/netif/dhcp_state.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/lwip/port/esp32/include/sntp/sntp_get_set_time.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/lwip/lwip/src/include/lwip/debug.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/lwip/lwip/src/include/lwip/arch.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/lwip/port/esp32/include/arch/cc.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/lwip/port/esp32/include/arch/sys_arch.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/lwip/port/esp32/include/arch/vfs_lwip.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/lwip/lwip/src/include/lwip/def.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/lwip/lwip/src/include/lwip/ip4_addr.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/lwip/lwip/src/include/lwip/ip6_addr.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/lwip/lwip/src/include/lwip/def.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/lwip/lwip/src/include/lwip/ip6_zone.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/lwip/include/apps/dhcpserver/dhcpserver.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/lwip/lwip/src/include/lwip/err.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/esp_netif/include/esp_netif_sta_list.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/esp_wifi/include/esp_smartconfig.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/wifi_provisioning/include/wifi_provisioning/manager.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/protocomm/include/common/protocomm.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/protocomm/include/security/protocomm_security.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/wifi_provisioning/include/wifi_provisioning/wifi_config.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/libraries/WiFi/src/WiFiAP.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/libraries/WiFi/src/WiFiScan.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/libraries/WiFi/src/WiFiClient.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/cores/esp32/Client.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/libraries/WiFi/src/WiFiServer.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/cores/esp32/Server.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/libraries/WiFi/src/WiFiUdp.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/cores/esp32/Udp.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/cores/esp32/cbuf.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/libraries/WebServer/src/HTTP_Method.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/tools/sdk/esp32/include/nghttp/port/include/http_parser.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/libraries/WebServer/src/Uri.h \
+ /home/cameron/.platformio/packages/framework-arduinoespressif32@3.20014.231204/libraries/WebServer/src/detail/RequestHandler.h \
+ include/SynthEngine.h
