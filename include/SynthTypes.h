@@ -21,14 +21,25 @@ struct OscillatorSettings {
     bool enabled;
 };
 
+struct EnvelopeSettings {
+    float attackMs;
+    float decayMs;
+    float sustainLevel;
+    float releaseMs;
+};
+
 struct FilterSettings {
+    bool enabled;
     float cutoffHz;
     float resonance;
+    float envelopeAmount;
+    EnvelopeSettings envelope;
 };
 
 struct SynthSettings {
     OscillatorSettings oscillators[OSCILLATOR_COUNT];
     FilterSettings filter;
+    EnvelopeSettings amplitudeEnvelope;
     float baseFrequencyHz;
     float masterLevel;
     bool gate;
@@ -37,4 +48,3 @@ struct SynthSettings {
 SynthSettings makeDefaultSynthSettings();
 const char *waveformName(Waveform waveform);
 bool parseWaveform(const char *name, Waveform &waveform);
-

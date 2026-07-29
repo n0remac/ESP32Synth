@@ -29,6 +29,51 @@ constexpr size_t WIFI_NETWORK_COUNT =
     sizeof(WIFI_NETWORKS) / sizeof(WIFI_NETWORKS[0]);
 constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS = 8000;
 constexpr uint32_t WIFI_RECONNECT_INTERVAL_MS = 10000;
+constexpr float MAX_ENVELOPE_TIME_MS = 5000.0F;
+
+void applyEnvelopePatch(
+    JsonObject source,
+    EnvelopeSettings &target
+) {
+    if (source.containsKey("attackMs")) {
+        target.attackMs = constrain(
+            source["attackMs"].as<float>(),
+            0.0F,
+            MAX_ENVELOPE_TIME_MS
+        );
+    }
+    if (source.containsKey("decayMs")) {
+        target.decayMs = constrain(
+            source["decayMs"].as<float>(),
+            0.0F,
+            MAX_ENVELOPE_TIME_MS
+        );
+    }
+    if (source.containsKey("sustainLevel")) {
+        target.sustainLevel = constrain(
+            source["sustainLevel"].as<float>(),
+            0.0F,
+            1.0F
+        );
+    }
+    if (source.containsKey("releaseMs")) {
+        target.releaseMs = constrain(
+            source["releaseMs"].as<float>(),
+            0.0F,
+            MAX_ENVELOPE_TIME_MS
+        );
+    }
+}
+
+void serializeEnvelope(
+    JsonObject target,
+    const EnvelopeSettings &source
+) {
+    target["attackMs"] = source.attackMs;
+    target["decayMs"] = source.decayMs;
+    target["sustainLevel"] = source.sustainLevel;
+    target["releaseMs"] = source.releaseMs;
+}
 
 }  // namespace
 
@@ -203,6 +248,9 @@ void NetworkControl::handlePatchState() {
 
     JsonObject filter = document["filter"];
     if (!filter.isNull()) {
+        if (filter.containsKey("enabled")) {
+            settings.filter.enabled = filter["enabled"].as<bool>();
+        }
         if (filter.containsKey("cutoffHz")) {
             settings.filter.cutoffHz = constrain(
                 filter["cutoffHz"].as<float>(),
@@ -217,6 +265,28 @@ void NetworkControl::handlePatchState() {
                 1.0F
             );
         }
+        if (filter.containsKey("envelopeAmount")) {
+            settings.filter.envelopeAmount = constrain(
+                filter["envelopeAmount"].as<float>(),
+                0.0F,
+                1.0F
+            );
+        }
+        JsonObject filterEnvelope = filter["envelope"];
+        if (!filterEnvelope.isNull()) {
+            applyEnvelopePatch(
+                filterEnvelope,
+                settings.filter.envelope
+            );
+        }
+    }
+
+    JsonObject amplitudeEnvelope = document["amplitudeEnvelope"];
+    if (!amplitudeEnvelope.isNull()) {
+        applyEnvelopePatch(
+            amplitudeEnvelope,
+            settings.amplitudeEnvelope
+        );
     }
 
     JsonArray oscillators = document["oscillators"];
@@ -302,8 +372,19 @@ void NetworkControl::sendState() {
     document["masterLevel"] = settings.masterLevel;
 
     JsonObject filter = document.createNestedObject("filter");
+    filter["enabled"] = settings.filter.enabled;
     filter["cutoffHz"] = settings.filter.cutoffHz;
     filter["resonance"] = settings.filter.resonance;
+    filter["envelopeAmount"] = settings.filter.envelopeAmount;
+    serializeEnvelope(
+        filter.createNestedObject("envelope"),
+        settings.filter.envelope
+    );
+
+    serializeEnvelope(
+        document.createNestedObject("amplitudeEnvelope"),
+        settings.amplitudeEnvelope
+    );
 
     JsonArray oscillators = document.createNestedArray("oscillators");
     for (size_t index = 0; index < OSCILLATOR_COUNT; ++index) {
@@ -348,4 +429,3 @@ void NetworkControl::addCorsHeaders() {
     );
     server_.sendHeader("Cache-Control", "no-store");
 }
-

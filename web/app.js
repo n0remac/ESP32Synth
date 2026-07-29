@@ -9,6 +9,19 @@ const state = {
   pendingPatch: {},
 };
 
+function envelopeElements(prefix) {
+  return {
+    attack: document.querySelector(`#${prefix}-attack`),
+    attackOutput: document.querySelector(`#${prefix}-attack-output`),
+    decay: document.querySelector(`#${prefix}-decay`),
+    decayOutput: document.querySelector(`#${prefix}-decay-output`),
+    sustain: document.querySelector(`#${prefix}-sustain`),
+    sustainOutput: document.querySelector(`#${prefix}-sustain-output`),
+    release: document.querySelector(`#${prefix}-release`),
+    releaseOutput: document.querySelector(`#${prefix}-release-output`),
+  };
+}
+
 const elements = {
   address: document.querySelector("#device-address"),
   connect: document.querySelector("#connect-button"),
@@ -18,10 +31,18 @@ const elements = {
   gate: document.querySelector("#gate-readout"),
   master: document.querySelector("#master-level"),
   masterOutput: document.querySelector("#master-output"),
+  amplitudeEnvelope: envelopeElements("amplitude"),
+  filterPanel: document.querySelector(".filter-panel"),
+  filterEnabled: document.querySelector("#filter-enabled"),
   cutoff: document.querySelector("#filter-cutoff"),
   cutoffOutput: document.querySelector("#cutoff-output"),
   resonance: document.querySelector("#filter-resonance"),
   resonanceOutput: document.querySelector("#resonance-output"),
+  filterEnvelopeAmount: document.querySelector("#filter-envelope-amount"),
+  filterEnvelopeAmountOutput: document.querySelector(
+    "#filter-envelope-amount-output",
+  ),
+  filterEnvelope: envelopeElements("filter"),
   oscillatorGrid: document.querySelector("#oscillator-grid"),
   oscillatorTemplate: document.querySelector("#oscillator-template"),
   saveState: document.querySelector("#save-state"),
@@ -54,6 +75,49 @@ function frequencyLabel(value) {
     return `${(value / 1000).toFixed(value >= 10000 ? 1 : 2)} kHz`;
   }
   return `${Math.round(value)} Hz`;
+}
+
+function durationLabel(value) {
+  const milliseconds = Number(value);
+  if (milliseconds >= 1000) {
+    return `${(milliseconds / 1000).toFixed(2)} s`;
+  }
+  return `${Math.round(milliseconds)} ms`;
+}
+
+function renderEnvelope(controls, envelope) {
+  controls.attack.value = envelope.attackMs;
+  controls.attackOutput.textContent = durationLabel(envelope.attackMs);
+  controls.decay.value = envelope.decayMs;
+  controls.decayOutput.textContent = durationLabel(envelope.decayMs);
+  controls.sustain.value = envelope.sustainLevel;
+  controls.sustainOutput.textContent =
+    `${Math.round(Number(envelope.sustainLevel) * 100)}%`;
+  controls.release.value = envelope.releaseMs;
+  controls.releaseOutput.textContent = durationLabel(envelope.releaseMs);
+}
+
+function bindEnvelope(controls, createPatch) {
+  const timeControls = [
+    [controls.attack, controls.attackOutput, "attackMs"],
+    [controls.decay, controls.decayOutput, "decayMs"],
+    [controls.release, controls.releaseOutput, "releaseMs"],
+  ];
+
+  timeControls.forEach(([input, output, property]) => {
+    input.addEventListener("input", () => {
+      output.textContent = durationLabel(input.value);
+      schedulePatch(createPatch({ [property]: Number(input.value) }));
+    });
+  });
+
+  controls.sustain.addEventListener("input", () => {
+    controls.sustainOutput.textContent =
+      `${Math.round(Number(controls.sustain.value) * 100)}%`;
+    schedulePatch(createPatch({
+      sustainLevel: Number(controls.sustain.value),
+    }));
+  });
 }
 
 function setConnection(connected, message = "") {
@@ -163,12 +227,23 @@ function renderState(deviceState) {
   elements.masterOutput.textContent =
     `${Math.round(Number(deviceState.masterLevel) * 100)}%`;
 
+  renderEnvelope(elements.amplitudeEnvelope, deviceState.amplitudeEnvelope);
+
+  elements.filterEnabled.checked = deviceState.filter.enabled;
+  elements.filterPanel.classList.toggle(
+    "filter-disabled",
+    !deviceState.filter.enabled,
+  );
   elements.cutoff.value = sliderFromCutoff(deviceState.filter.cutoffHz);
   elements.cutoffOutput.textContent =
     frequencyLabel(deviceState.filter.cutoffHz);
   elements.resonance.value = deviceState.filter.resonance;
   elements.resonanceOutput.textContent =
     `${Math.round(Number(deviceState.filter.resonance) * 100)}%`;
+  elements.filterEnvelopeAmount.value = deviceState.filter.envelopeAmount;
+  elements.filterEnvelopeAmountOutput.textContent =
+    `${Math.round(Number(deviceState.filter.envelopeAmount) * 100)}%`;
+  renderEnvelope(elements.filterEnvelope, deviceState.filter.envelope);
 
   deviceState.oscillators.forEach((oscillator) => {
     const controls = oscillatorElements[oscillator.index];
@@ -242,11 +317,24 @@ function schedulePatch(patch) {
   if (patch.masterLevel !== undefined) {
     state.pendingPatch.masterLevel = patch.masterLevel;
   }
+  if (patch.amplitudeEnvelope) {
+    state.pendingPatch.amplitudeEnvelope = {
+      ...(state.pendingPatch.amplitudeEnvelope || {}),
+      ...patch.amplitudeEnvelope,
+    };
+  }
   if (patch.filter) {
+    const pendingFilter = state.pendingPatch.filter || {};
     state.pendingPatch.filter = {
-      ...(state.pendingPatch.filter || {}),
+      ...pendingFilter,
       ...patch.filter,
     };
+    if (patch.filter.envelope) {
+      state.pendingPatch.filter.envelope = {
+        ...(pendingFilter.envelope || {}),
+        ...patch.filter.envelope,
+      };
+    }
   }
   if (patch.oscillators) {
     const pendingOscillators = state.pendingPatch.oscillators || [];
@@ -291,6 +379,17 @@ elements.master.addEventListener("input", () => {
   schedulePatch({ masterLevel: Number(elements.master.value) });
 });
 
+bindEnvelope(
+  elements.amplitudeEnvelope,
+  (envelope) => ({ amplitudeEnvelope: envelope }),
+);
+
+elements.filterEnabled.addEventListener("change", () => {
+  const enabled = elements.filterEnabled.checked;
+  elements.filterPanel.classList.toggle("filter-disabled", !enabled);
+  sendPatch({ filter: { enabled } });
+});
+
 elements.cutoff.addEventListener("input", () => {
   const cutoffHz = cutoffFromSlider(elements.cutoff.value);
   elements.cutoffOutput.textContent = frequencyLabel(cutoffHz);
@@ -304,6 +403,21 @@ elements.resonance.addEventListener("input", () => {
     filter: { resonance: Number(elements.resonance.value) },
   });
 });
+
+elements.filterEnvelopeAmount.addEventListener("input", () => {
+  elements.filterEnvelopeAmountOutput.textContent =
+    `${Math.round(Number(elements.filterEnvelopeAmount.value) * 100)}%`;
+  schedulePatch({
+    filter: {
+      envelopeAmount: Number(elements.filterEnvelopeAmount.value),
+    },
+  });
+});
+
+bindEnvelope(
+  elements.filterEnvelope,
+  (envelope) => ({ filter: { envelope } }),
+);
 
 createOscillators();
 elements.address.value = state.endpoint;

@@ -53,6 +53,7 @@ button {
 .masthead,
 .readout,
 .section-heading,
+.envelope-panel,
 .filter-panel,
 footer {
   position: relative;
@@ -74,6 +75,7 @@ footer {
 legend,
 .level-control b,
 .large-slider b,
+.parameter-control b,
 footer {
   margin: 0;
   color: var(--muted);
@@ -187,7 +189,8 @@ body.connected .status-light {
 
 .control-heading,
 .level-control span,
-.large-slider span {
+.large-slider span,
+.parameter-control span {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -242,7 +245,8 @@ h2 {
 }
 
 .section-heading > p,
-.filter-copy > p {
+.module-copy > p,
+.filter-envelope-copy > p {
   max-width: 470px;
   margin: 0;
   color: var(--muted);
@@ -370,7 +374,9 @@ legend {
   margin-top: 24px;
 }
 
+.envelope-panel,
 .filter-panel {
+  --card-accent: var(--acid);
   display: grid;
   grid-template-columns: 1fr 1.2fr;
   gap: clamp(32px, 8vw, 120px);
@@ -382,8 +388,69 @@ legend {
     var(--panel-deep);
 }
 
-.filter-copy > p {
+.module-copy > p,
+.filter-envelope-copy > p {
   margin-top: 16px;
+}
+
+.envelope-panel {
+  margin-top: 58px;
+  background:
+    linear-gradient(110deg, rgba(81, 217, 220, 0.08), transparent 45%),
+    var(--panel-deep);
+}
+
+.module-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.module-toggle {
+  flex: 0 0 auto;
+}
+
+.parameter-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 30px 24px;
+  align-content: start;
+}
+
+.parameter-control {
+  display: block;
+}
+
+.parameter-control output {
+  font-size: 1rem;
+}
+
+.filter-envelope-copy {
+  padding-top: 34px;
+  border-top: 1px solid var(--line);
+}
+
+.filter-envelope-copy h3 {
+  margin-top: 6px;
+  font-size: 1.35rem;
+}
+
+.filter-envelope-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding-top: 34px;
+  border-top: 1px solid var(--line);
+}
+
+.filter-panel.filter-disabled .filter-controls,
+.filter-panel.filter-disabled .filter-envelope-copy,
+.filter-panel.filter-disabled .filter-envelope-grid {
+  opacity: 0.35;
+}
+
+.filter-panel.filter-disabled .filter-path-label {
+  color: var(--muted);
+  text-decoration: line-through;
 }
 
 .signal-path {
@@ -462,12 +529,18 @@ footer {
   }
 
   .oscillator-grid,
+  .envelope-panel,
   .filter-panel {
     grid-template-columns: 1fr;
   }
 
+  .envelope-panel,
   .filter-panel {
     gap: 45px;
+  }
+
+  .filter-envelope-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -493,8 +566,12 @@ footer {
     min-height: 44px;
   }
 
+  .parameter-grid,
+  .filter-envelope-grid {
+    grid-template-columns: 1fr;
+  }
+
   footer {
     flex-direction: column;
   }
 }
-

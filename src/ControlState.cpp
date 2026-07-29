@@ -21,6 +21,7 @@ void ControlState::applyWebSettings(const SynthSettings &settings) {
         settings_.oscillators[index] = settings.oscillators[index];
     }
     settings_.filter = settings.filter;
+    settings_.amplitudeEnvelope = settings.amplitudeEnvelope;
     settings_.masterLevel = settings.masterLevel;
 
     portEXIT_CRITICAL(&mux_);
@@ -52,4 +53,3 @@ Waveform ControlState::cycleWaveform(size_t oscillatorIndex) {
 
     return waveform;
 }
-

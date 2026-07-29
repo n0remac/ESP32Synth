@@ -29,8 +29,22 @@ SynthSettings makeDefaultSynthSettings() {
         0.2F,
         false
     };
+    settings.filter.enabled = true;
     settings.filter.cutoffHz = 18000.0F;
     settings.filter.resonance = 0.0F;
+    settings.filter.envelopeAmount = 0.5F;
+    settings.filter.envelope = {
+        20.0F,
+        250.0F,
+        0.3F,
+        400.0F
+    };
+    settings.amplitudeEnvelope = {
+        10.0F,
+        150.0F,
+        0.75F,
+        300.0F
+    };
     settings.baseFrequencyHz = 110.0F;
     settings.masterLevel = 0.12F;
     settings.gate = false;

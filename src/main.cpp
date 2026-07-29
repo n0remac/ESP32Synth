@@ -5,6 +5,7 @@
 
 #include "ControlState.h"
 #include "NetworkControl.h"
+#include "RibbonTracker.h"
 #include "SynthEngine.h"
 
 namespace {
@@ -21,6 +22,10 @@ constexpr int RIBBON_MIN = 0;
 constexpr int RIBBON_MAX = 4095;
 constexpr int PRESS_ON_THRESHOLD = 80;
 constexpr int PRESS_OFF_THRESHOLD = 40;
+constexpr int RIBBON_DOWNWARD_NOISE_FLOOR = 6;
+constexpr int RIBBON_RELEASE_DROP_THRESHOLD = 32;
+constexpr int RIBBON_UPWARD_RECOVERY_THRESHOLD = 12;
+constexpr size_t RIBBON_LOOKBACK_SAMPLES = 4;
 
 constexpr int SAMPLE_COUNT = 16;
 constexpr uint32_t RIBBON_TASK_INTERVAL_MS = 4;
@@ -49,8 +54,19 @@ TFT_eSPI display;
 ControlState controlState;
 NetworkControl networkControl(controlState);
 SynthEngine synthEngine(SAMPLE_RATE, BUFFER_FRAMES);
+RibbonTracker ribbonTracker(
+    {
+        PRESS_ON_THRESHOLD,
+        PRESS_OFF_THRESHOLD,
+        RIBBON_DOWNWARD_NOISE_FLOOR,
+        RIBBON_RELEASE_DROP_THRESHOLD,
+        RIBBON_UPWARD_RECOVERY_THRESHOLD,
+        RIBBON_LOOKBACK_SAMPLES
+    },
+    RIBBON_MIN
+);
 
-bool ribbonPressed = false;
+float lastPlayedFrequencyHz = MIN_FREQUENCY_HZ;
 bool lastButtonReading = HIGH;
 bool stableButtonState = HIGH;
 uint32_t lastButtonChange = 0;
@@ -280,23 +296,23 @@ void ribbonTask(void *parameter) {
 
         const int raw = readRibbonAveraged();
 
-        // This is the original direct ribbon gate path: averaging and
-        // hysteresis only, with no pitch interpolation.
-        if (ribbonPressed) {
-            ribbonPressed = raw > PRESS_OFF_THRESHOLD;
-        } else {
-            ribbonPressed = raw >= PRESS_ON_THRESHOLD;
-        }
+        const RibbonTrackerResult trackedRibbon = ribbonTracker.update(raw);
 
         const int percent = rawToPercent(raw);
-        const float frequency = percentToFrequency(percent);
+        if (trackedRibbon.gate) {
+            const int pitchPercent = rawToPercent(trackedRibbon.pitchRaw);
+            lastPlayedFrequencyHz = percentToFrequency(pitchPercent);
+        }
 
-        controlState.setRibbon(frequency, ribbonPressed);
+        // Keep the oscillator at the last played pitch while the amplitude
+        // envelope releases. Resetting pitch from an unpressed ribbon would
+        // make the release tail briefly fall to the 0% frequency.
+        controlState.setRibbon(lastPlayedFrequencyHz, trackedRibbon.gate);
         publishRibbonReading({
             raw,
             percent,
-            frequency,
-            ribbonPressed
+            lastPlayedFrequencyHz,
+            trackedRibbon.gate
         });
 
         vTaskDelayUntil(

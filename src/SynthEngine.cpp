@@ -10,6 +10,7 @@ constexpr float MIN_FILTER_CUTOFF_HZ = 40.0F;
 constexpr float MAX_FILTER_CUTOFF_RATIO = 0.45F;
 constexpr float MIN_FILTER_Q = 0.5F;
 constexpr float MAX_FILTER_Q = 12.0F;
+constexpr float MAX_FILTER_ENVELOPE_OCTAVES = 8.0F;
 
 }  // namespace
 
@@ -25,9 +26,11 @@ void SynthEngine::reset() {
         smoothedOscillatorLevels_[index] = 0.0F;
     }
 
-    gateEnvelope_ = 0.0F;
+    amplitudeEnvelope_ = {};
+    filterEnvelope_ = {};
     wasGateOpen_ = false;
     smoothedMasterLevel_ = 0.0F;
+    smoothedFilterMix_ = 1.0F;
     filterZ1_ = 0.0F;
     filterZ2_ = 0.0F;
     updateFilter(smoothedCutoffHz_, smoothedResonance_);
@@ -49,6 +52,87 @@ float SynthEngine::oscillatorValue(
         default:
             return 0.0F;
     }
+}
+
+void SynthEngine::beginEnvelopeAttack(
+    EnvelopeState &state,
+    const EnvelopeSettings &settings
+) {
+    const float attackSamples =
+        settings.attackMs * 0.001F * static_cast<float>(sampleRate_);
+
+    if (attackSamples <= 1.0F) {
+        state.level = 1.0F;
+        state.stage = EnvelopeStage::Decay;
+        return;
+    }
+
+    state.attackStep = (1.0F - state.level) / attackSamples;
+    state.stage = EnvelopeStage::Attack;
+}
+
+void SynthEngine::beginEnvelopeRelease(
+    EnvelopeState &state,
+    const EnvelopeSettings &settings
+) {
+    const float releaseSamples =
+        settings.releaseMs * 0.001F * static_cast<float>(sampleRate_);
+
+    if (releaseSamples <= 1.0F || state.level <= 0.0F) {
+        state.level = 0.0F;
+        state.stage = EnvelopeStage::Idle;
+        return;
+    }
+
+    state.releaseStep = state.level / releaseSamples;
+    state.stage = EnvelopeStage::Release;
+}
+
+float SynthEngine::advanceEnvelope(
+    EnvelopeState &state,
+    const EnvelopeSettings &settings
+) {
+    const float sustain = constrain(settings.sustainLevel, 0.0F, 1.0F);
+
+    switch (state.stage) {
+        case EnvelopeStage::Idle:
+            state.level = 0.0F;
+            break;
+        case EnvelopeStage::Attack:
+            state.level += state.attackStep;
+            if (state.level >= 1.0F) {
+                state.level = 1.0F;
+                state.stage = EnvelopeStage::Decay;
+            }
+            break;
+        case EnvelopeStage::Decay: {
+            const float decaySamples =
+                settings.decayMs * 0.001F * static_cast<float>(sampleRate_);
+            if (decaySamples <= 1.0F || state.level <= sustain) {
+                state.level = sustain;
+                state.stage = EnvelopeStage::Sustain;
+                break;
+            }
+            state.level -= (1.0F - sustain) / decaySamples;
+            if (state.level <= sustain) {
+                state.level = sustain;
+                state.stage = EnvelopeStage::Sustain;
+            }
+            break;
+        }
+        case EnvelopeStage::Sustain:
+            state.level = sustain;
+            break;
+        case EnvelopeStage::Release:
+            state.level -= state.releaseStep;
+            if (state.level <= 0.0F) {
+                state.level = 0.0F;
+                state.stage = EnvelopeStage::Idle;
+            }
+            break;
+    }
+
+    return state.level;
 }
 
 void SynthEngine::updateFilter(float cutoffHz, float resonance) {
@@ -84,8 +168,38 @@ void SynthEngine::render(
     const SynthSettings &settings,
     int16_t *stereoOutput
 ) {
+    if (settings.gate && !wasGateOpen_) {
+        for (size_t index = 0; index < OSCILLATOR_COUNT; ++index) {
+            phases_[index] = 0.0F;
+        }
+        beginEnvelopeAttack(
+            amplitudeEnvelope_,
+            settings.amplitudeEnvelope
+        );
+        beginEnvelopeAttack(filterEnvelope_, settings.filter.envelope);
+    } else if (!settings.gate && wasGateOpen_) {
+        beginEnvelopeRelease(
+            amplitudeEnvelope_,
+            settings.amplitudeEnvelope
+        );
+        beginEnvelopeRelease(filterEnvelope_, settings.filter.envelope);
+    }
+    wasGateOpen_ = settings.gate;
+
+    const float envelopeDepth = constrain(
+        settings.filter.envelopeAmount,
+        0.0F,
+        1.0F
+    );
+    const float cutoffOctaves =
+        (filterEnvelope_.level - 1.0F) *
+        envelopeDepth *
+        MAX_FILTER_ENVELOPE_OCTAVES;
+    const float modulatedCutoff =
+        settings.filter.cutoffHz * powf(2.0F, cutoffOctaves);
+
     smoothedCutoffHz_ +=
-        0.12F * (settings.filter.cutoffHz - smoothedCutoffHz_);
+        0.12F * (modulatedCutoff - smoothedCutoffHz_);
     smoothedResonance_ +=
         0.12F * (settings.filter.resonance - smoothedResonance_);
     updateFilter(smoothedCutoffHz_, smoothedResonance_);
@@ -121,21 +235,12 @@ void SynthEngine::render(
     const float mixerScale =
         totalOscillatorLevel > 1.0F ? 1.0F / totalOscillatorLevel : 1.0F;
 
-    const float gateTarget = settings.gate ? 1.0F : 0.0F;
     const float masterCoefficient =
         1.0F / (0.015F * static_cast<float>(sampleRate_));
     const float oscillatorLevelCoefficient =
         1.0F / (0.010F * static_cast<float>(sampleRate_));
-
-    // Match the previous firmware: reset phase at note-on and update the
-    // click-suppression envelope once per 128-frame audio block.
-    if (settings.gate && !wasGateOpen_) {
-        for (size_t index = 0; index < OSCILLATOR_COUNT; ++index) {
-            phases_[index] = 0.0F;
-        }
-    }
-    gateEnvelope_ += 0.25F * (gateTarget - gateEnvelope_);
-    wasGateOpen_ = settings.gate;
+    const float filterMixCoefficient =
+        1.0F / (0.005F * static_cast<float>(sampleRate_));
 
     for (int frame = 0; frame < blockFrames_; ++frame) {
         float mixedSample = 0.0F;
@@ -167,14 +272,25 @@ void SynthEngine::render(
 
         mixedSample *= mixerScale;
         const float filteredSample = processFilter(mixedSample);
+        const float filterMixTarget = settings.filter.enabled ? 1.0F : 0.0F;
+        smoothedFilterMix_ +=
+            filterMixCoefficient * (filterMixTarget - smoothedFilterMix_);
+        const float filterOutput =
+            mixedSample +
+            smoothedFilterMix_ * (filteredSample - mixedSample);
 
         smoothedMasterLevel_ +=
             masterCoefficient *
             (settings.masterLevel - smoothedMasterLevel_);
+        const float amplitudeEnvelope = advanceEnvelope(
+            amplitudeEnvelope_,
+            settings.amplitudeEnvelope
+        );
+        advanceEnvelope(filterEnvelope_, settings.filter.envelope);
 
         const float output =
             constrain(
-                filteredSample * gateEnvelope_ * smoothedMasterLevel_,
+                filterOutput * amplitudeEnvelope * smoothedMasterLevel_,
                 -1.0F,
                 1.0F
             );
