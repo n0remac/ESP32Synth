@@ -5,8 +5,14 @@ a local web control surface.
 
 ## Configure Wi-Fi
 
-Edit `include/wifi_config.h` and replace the placeholder network. Add more
-entries to `SYNTH_WIFI_NETWORKS` when the ESP32 should work in multiple places:
+Copy the example configuration, then replace the placeholder networks:
+
+```sh
+cp include/wifi_config.example.h include/wifi_config.h
+```
+
+Add more entries to `SYNTH_WIFI_NETWORKS` when the ESP32 should work in
+multiple places:
 
 ```cpp
 #define SYNTH_WIFI_HOSTNAME "synthsuit"
