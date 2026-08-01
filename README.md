@@ -66,6 +66,10 @@ The touchscreen provides home, oscillator, filter, filter-envelope, and
 amplitude-envelope controls. Changes made on the touchscreen and through the
 web interface share the same synchronized synth state.
 
+Frequently changing pitch, slider, button, and header components are rendered
+off-screen and transferred only after each component is complete. This avoids
+showing intermediate erase and redraw operations on the LCD.
+
 ## Runtime tasks
 
 The firmware isolates time-sensitive work with four FreeRTOS tasks:
@@ -74,8 +78,9 @@ The firmware isolates time-sensitive work with four FreeRTOS tasks:
 - Ribbon and button sampling run every 4 ms at priority 3 on core 1. Ribbon
   samples are paused during display/touch SPI transactions and resume after a
   short electrical settling interval.
-- Touch input is checked every 20 ms and UI rendering is capped at 5 Hz on
-  core 0 at priority 1.
+- Touch input is checked every 10 ms. Changed controls use partial rendering
+  with a 60 ms minimum interval, while live performance updates remain capped
+  at 5 Hz on core 0 at priority 1.
 - Wi-Fi and HTTP handling run at priority 1 on core 0.
 
 Ribbon pitch uses the averaged ADC reading through a short release guard.

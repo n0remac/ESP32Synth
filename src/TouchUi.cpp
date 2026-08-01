@@ -10,9 +10,12 @@ namespace {
 constexpr uint32_t TOUCH_CALIBRATION_VERSION = 4;
 constexpr uint8_t TOUCH_ROTATION = 3;
 constexpr uint32_t TOUCH_FALLBACK_POLL_MS = 100;
+constexpr uint16_t TOUCH_PRESSURE_THRESHOLD = 300;
+constexpr uint8_t TOUCH_RELEASE_GRACE_POLLS = 2;
 // A full 480x320 ILI9488 redraw is relatively expensive over SPI. Leave an
 // idle window between frames instead of trying to render at display-bus speed.
-constexpr uint32_t UI_RENDER_INTERVAL_MS = 200;
+constexpr uint32_t UI_CONTROL_RENDER_INTERVAL_MS = 60;
+constexpr uint32_t UI_IDLE_RENDER_INTERVAL_MS = 200;
 
 constexpr int SCREEN_WIDTH = 480;
 constexpr int HEADER_HEIGHT = 38;
@@ -29,6 +32,8 @@ constexpr int SLIDER_WIDTH = 345;
 constexpr int SLIDER_HIT_LEFT = 100;
 constexpr int SLIDER_HIT_WIDTH = 380;
 constexpr int SLIDER_ROW_HEIGHT = 44;
+constexpr int CONTROL_SPRITE_WIDTH = SCREEN_WIDTH;
+constexpr int CONTROL_SPRITE_HEIGHT = NAVIGATION_HEIGHT;
 
 constexpr int FILTER_MAIN_Y[] = {90, 150, 210};
 constexpr int ENVELOPE_Y[] = {90, 133, 176, 219};
@@ -77,7 +82,8 @@ TouchUi::TouchUi(
 ) : display_(display),
     controlState_(controlState),
     touchIrqPin_(touchIrqPin),
-    pitchSprite_(&display) {
+    pitchSprite_(&display),
+    controlSprite_(&display) {
 }
 
 void TouchUi::begin(bool forceCalibration) {
@@ -101,6 +107,19 @@ void TouchUi::begin(bool forceCalibration) {
     Serial.printf(
         "Display: buffered pitch rendering %s\n",
         pitchSpriteReady_ ? "ready" : "unavailable"
+    );
+
+    // Controls only use a small fixed palette, so an 8-bit sprite avoids
+    // visible erase/redraw phases while keeping the buffer under 24 KB.
+    controlSprite_.setColorDepth(8);
+    controlSpriteReady_ =
+        controlSprite_.createSprite(
+            CONTROL_SPRITE_WIDTH,
+            CONTROL_SPRITE_HEIGHT
+        ) != nullptr;
+    Serial.printf(
+        "Display: buffered control rendering %s\n",
+        controlSpriteReady_ ? "ready" : "unavailable"
     );
 
     uint16_t calibration[5] = {};
@@ -243,8 +262,26 @@ void TouchUi::update(
     SynthSettings visibleSettings = settings;
     uint16_t touchX = 0;
     uint16_t touchY = 0;
-    const bool touched =
+    const bool sampledTouch =
         touchReady_ && pollTouch(now, touchX, touchY);
+    bool touched = sampledTouch;
+    if (sampledTouch) {
+        lastTouchX_ = touchX;
+        lastTouchY_ = touchY;
+        missedTouchPolls_ = 0;
+    } else if (
+        touchDown_ &&
+        missedTouchPolls_ < TOUCH_RELEASE_GRACE_POLLS
+    ) {
+        // Resistive touch readings occasionally drop out during a light drag.
+        // Briefly retain the last position instead of ending the gesture.
+        ++missedTouchPolls_;
+        touchX = lastTouchX_;
+        touchY = lastTouchY_;
+        touched = true;
+    } else {
+        missedTouchPolls_ = 0;
+    }
 
     if (touched && !touchDown_) {
         handleTouchStart(touchX, touchY, visibleSettings);
@@ -269,7 +306,10 @@ void TouchUi::update(
             sizeof(lastNetworkAddress_)
         ) != 0;
 
-    const bool renderDue = now - lastRender_ >= UI_RENDER_INTERVAL_MS;
+    const uint32_t renderInterval = settingsChanged
+        ? UI_CONTROL_RENDER_INTERVAL_MS
+        : UI_IDLE_RENDER_INTERVAL_MS;
+    const bool renderDue = now - lastRender_ >= renderInterval;
     bool rendered = false;
     if (pageDirty_) {
         draw(visibleSettings, pitchHz, gate, networkAddress);
@@ -345,6 +385,30 @@ void TouchUi::draw(
 }
 
 void TouchUi::drawHeader(const char *networkAddress) {
+    if (controlSpriteReady_) {
+        controlSprite_.fillSprite(TFT_NAVY);
+        controlSprite_.setTextSize(1);
+        controlSprite_.setTextColor(TFT_WHITE, TFT_NAVY);
+        controlSprite_.setTextDatum(ML_DATUM);
+        controlSprite_.drawString("SYNTHSUIT", 8, HEADER_HEIGHT / 2);
+        controlSprite_.setTextDatum(MR_DATUM);
+        controlSprite_.setTextColor(TFT_CYAN, TFT_NAVY);
+        controlSprite_.drawString(
+            networkAddress,
+            SCREEN_WIDTH - 8,
+            HEADER_HEIGHT / 2
+        );
+        controlSprite_.pushSprite(
+            0,
+            0,
+            0,
+            0,
+            SCREEN_WIDTH,
+            HEADER_HEIGHT
+        );
+        return;
+    }
+
     display_.fillRect(0, 0, SCREEN_WIDTH, HEADER_HEIGHT, TFT_NAVY);
     display_.setTextSize(1);
     display_.setTextColor(TFT_WHITE, TFT_NAVY);
@@ -778,6 +842,24 @@ void TouchUi::drawButton(
 ) {
     const uint16_t background = selected ? TFT_DARKCYAN : TFT_DARKGREY;
     const uint16_t foreground = selected ? TFT_WHITE : TFT_LIGHTGREY;
+
+    if (controlSpriteReady_) {
+        controlSprite_.fillSprite(background);
+        controlSprite_.drawRect(
+            0,
+            0,
+            width,
+            height,
+            selected ? TFT_CYAN : TFT_LIGHTGREY
+        );
+        controlSprite_.setTextDatum(MC_DATUM);
+        controlSprite_.setTextColor(foreground, background);
+        controlSprite_.setTextSize(1);
+        controlSprite_.drawString(label, width / 2, height / 2);
+        controlSprite_.pushSprite(x, y, 0, 0, width, height);
+        return;
+    }
+
     display_.fillRect(x, y, width, height, background);
     display_.drawRect(
         x,
@@ -799,6 +881,48 @@ void TouchUi::drawSlider(
     float normalized
 ) {
     normalized = clampUnit(normalized);
+
+    if (controlSpriteReady_) {
+        controlSprite_.fillSprite(TFT_BLACK);
+        controlSprite_.setTextSize(1);
+        controlSprite_.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+        controlSprite_.setTextDatum(ML_DATUM);
+        controlSprite_.drawString(label, 8, 17);
+        controlSprite_.setTextDatum(MR_DATUM);
+        controlSprite_.setTextColor(TFT_WHITE, TFT_BLACK);
+        controlSprite_.drawString(value, SCREEN_WIDTH - 10, 8);
+
+        constexpr int trackY = 25;
+        controlSprite_.fillRect(
+            SLIDER_LEFT,
+            trackY,
+            SLIDER_WIDTH,
+            5,
+            TFT_DARKGREY
+        );
+        const int filledWidth = static_cast<int>(normalized * SLIDER_WIDTH);
+        if (filledWidth > 0) {
+            controlSprite_.fillRect(
+                SLIDER_LEFT,
+                trackY,
+                filledWidth,
+                5,
+                TFT_CYAN
+            );
+        }
+        const int knobX = SLIDER_LEFT + filledWidth;
+        controlSprite_.fillCircle(knobX, trackY + 2, 7, TFT_WHITE);
+        controlSprite_.pushSprite(
+            0,
+            y,
+            0,
+            0,
+            SCREEN_WIDTH,
+            SLIDER_ROW_HEIGHT
+        );
+        return;
+    }
+
     display_.fillRect(0, y, SCREEN_WIDTH, SLIDER_ROW_HEIGHT, TFT_BLACK);
     display_.setTextSize(1);
     display_.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
@@ -826,7 +950,7 @@ bool TouchUi::pollTouch(uint32_t now, uint16_t &x, uint16_t &y) {
     }
 
     lastTouchPoll_ = now;
-    return display_.getTouch(&x, &y);
+    return display_.getTouch(&x, &y, TOUCH_PRESSURE_THRESHOLD);
 }
 
 void TouchUi::handleTouchStart(
@@ -996,14 +1120,14 @@ void TouchUi::updateActiveSlider(uint16_t x, SynthSettings &settings) {
         case Slider::Master:
             settings.masterLevel = rounded(
                 position * SYNTH_MAX_MASTER_LEVEL,
-                0.005F
+                0.001F
             );
             controlState_.setMasterLevel(settings.masterLevel);
             break;
         case Slider::OscillatorLevel: {
             OscillatorSettings &oscillator =
                 settings.oscillators[selectedOscillator_];
-            oscillator.level = rounded(position, 0.01F);
+            oscillator.level = rounded(position, 0.0025F);
             controlState_.setOscillator(selectedOscillator_, oscillator);
             break;
         }
@@ -1018,11 +1142,11 @@ void TouchUi::updateActiveSlider(uint16_t x, SynthSettings &settings) {
             controlState_.setFilter(settings.filter);
             break;
         case Slider::FilterResonance:
-            settings.filter.resonance = rounded(position, 0.01F);
+            settings.filter.resonance = rounded(position, 0.0025F);
             controlState_.setFilter(settings.filter);
             break;
         case Slider::FilterEnvelopeAmount:
-            settings.filter.envelopeAmount = rounded(position, 0.01F);
+            settings.filter.envelopeAmount = rounded(position, 0.0025F);
             controlState_.setFilter(settings.filter);
             break;
         case Slider::FilterAttack:
@@ -1077,7 +1201,7 @@ float TouchUi::sliderPosition(uint16_t x) const {
 float TouchUi::envelopeTimeFromSlider(float position) const {
     return rounded(
         SYNTH_MAX_ENVELOPE_TIME_MS * position * position,
-        10.0F
+        1.0F
     );
 }
 
@@ -1103,7 +1227,7 @@ void TouchUi::setEnvelopeSlider(
             break;
         case Slider::FilterSustain:
         case Slider::AmplitudeSustain:
-            envelope.sustainLevel = rounded(position, 0.01F);
+            envelope.sustainLevel = rounded(position, 0.0025F);
             break;
         case Slider::FilterRelease:
         case Slider::AmplitudeRelease:

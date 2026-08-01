@@ -33,7 +33,7 @@ constexpr size_t RIBBON_PRESS_CONFIRM_SAMPLES = 3;
 
 constexpr int SAMPLE_COUNT = 16;
 constexpr uint32_t RIBBON_TASK_INTERVAL_MS = 4;
-constexpr uint32_t UI_TASK_INTERVAL_MS = 20;
+constexpr uint32_t UI_TASK_INTERVAL_MS = 10;
 constexpr uint32_t UI_ADC_SETTLE_US = 1000;
 constexpr uint32_t NETWORK_TASK_INTERVAL_MS = 2;
 constexpr uint32_t LOG_INTERVAL_MS = 250;

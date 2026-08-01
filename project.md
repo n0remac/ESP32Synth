@@ -132,7 +132,7 @@ hit-testing, sliders, and rendering for the 480x320 display. Calibration is
 stored through ESP32 `Preferences`; holding the hardware button during reset
 schedules calibration after the synth tasks start. Missing calibration is also
 scheduled automatically without blocking audio or ribbon processing. The UI
-checks XPT2046 IRQ on GPIO37 every 20 ms and falls back to polling the touch
+checks XPT2046 IRQ on GPIO37 every 10 ms and falls back to polling the touch
 controller every 100 ms while idle.
 
 Display/touch SPI transactions and ribbon ADC sampling share a short critical
@@ -144,7 +144,9 @@ which prevents a single display or touch transient from triggering a note.
 The home page shows pitch, gate, and master level. Other pages edit all four
 oscillators, filter cutoff/resonance/bypass, filter ADSR, and amplitude ADSR.
 The UI writes directly to `ControlState`; it does not make HTTP requests back
-to the device.
+to the device. Reusable sprites buffer dynamic pitch, slider, button, and
+header components so partial updates reach the LCD as complete images rather
+than visible erase-and-redraw sequences.
 
 ### `SynthEngine`: audio generation
 

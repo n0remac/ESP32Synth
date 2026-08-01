@@ -125,6 +125,7 @@ private:
     ControlState &controlState_;
     uint8_t touchIrqPin_;
     TFT_eSprite pitchSprite_;
+    TFT_eSprite controlSprite_;
     Page page_ = Page::Home;
     Slider activeSlider_ = Slider::None;
     size_t selectedOscillator_ = 0;
@@ -133,10 +134,14 @@ private:
     bool touchReady_ = false;
     bool calibrationPending_ = false;
     bool pitchSpriteReady_ = false;
+    bool controlSpriteReady_ = false;
+    uint8_t missedTouchPolls_ = 0;
     bool pageDirty_ = true;
     bool hasLastSettings_ = false;
     uint32_t lastTouchPoll_ = 0;
     uint32_t lastRender_ = 0;
+    uint16_t lastTouchX_ = 0;
+    uint16_t lastTouchY_ = 0;
     SynthSettings lastSettings_ = {};
     float lastPitchHz_ = -1.0F;
     bool lastGate_ = false;
