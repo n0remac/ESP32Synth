@@ -30,8 +30,8 @@ constexpr int SLIDER_HIT_LEFT = 100;
 constexpr int SLIDER_HIT_WIDTH = 380;
 constexpr int SLIDER_ROW_HEIGHT = 44;
 
-constexpr int FILTER_MAIN_Y[] = {80, 145, 210};
-constexpr int ENVELOPE_Y[] = {75, 122, 169, 216};
+constexpr int FILTER_MAIN_Y[] = {90, 150, 210};
+constexpr int ENVELOPE_Y[] = {90, 133, 176, 219};
 
 constexpr const char *NAVIGATION_LABELS[] = {
     "HOME",
@@ -271,11 +271,15 @@ void TouchUi::update(
 
     const bool renderDue = now - lastRender_ >= UI_RENDER_INTERVAL_MS;
     bool rendered = false;
-    if (pageDirty_ || (renderDue && settingsChanged)) {
+    if (pageDirty_) {
         draw(visibleSettings, pitchHz, gate, networkAddress);
         rendered = true;
         pageDirty_ = false;
     } else if (renderDue) {
+        if (settingsChanged) {
+            drawChangedSettings(lastSettings_, visibleSettings);
+            rendered = true;
+        }
         if (performanceChanged) {
             if (pitchChanged) {
                 drawHomePitch(pitchHz);
@@ -505,58 +509,9 @@ void TouchUi::drawFilter(const SynthSettings &settings) {
         return;
     }
 
-    char cutoffText[20];
-    if (settings.filter.cutoffHz >= 1000.0F) {
-        snprintf(
-            cutoffText,
-            sizeof(cutoffText),
-            "%.2f kHz",
-            settings.filter.cutoffHz / 1000.0F
-        );
-    } else {
-        snprintf(
-            cutoffText,
-            sizeof(cutoffText),
-            "%.0f Hz",
-            settings.filter.cutoffHz
-        );
+    for (int index = 0; index < 3; ++index) {
+        drawFilterSlider(settings.filter, index);
     }
-    char resonanceText[16];
-    char amountText[16];
-    snprintf(
-        resonanceText,
-        sizeof(resonanceText),
-        "%d%%",
-        static_cast<int>(roundf(settings.filter.resonance * 100.0F))
-    );
-    snprintf(
-        amountText,
-        sizeof(amountText),
-        "%d%%",
-        static_cast<int>(roundf(settings.filter.envelopeAmount * 100.0F))
-    );
-
-    const float cutoffPosition =
-        logf(settings.filter.cutoffHz / SYNTH_MIN_FILTER_CUTOFF_HZ) /
-        logf(SYNTH_MAX_FILTER_CUTOFF_HZ / SYNTH_MIN_FILTER_CUTOFF_HZ);
-    drawSlider(
-        FILTER_MAIN_Y[0],
-        "CUTOFF",
-        cutoffText,
-        cutoffPosition
-    );
-    drawSlider(
-        FILTER_MAIN_Y[1],
-        "RESONANCE",
-        resonanceText,
-        settings.filter.resonance
-    );
-    drawSlider(
-        FILTER_MAIN_Y[2],
-        "ENV AMT",
-        amountText,
-        settings.filter.envelopeAmount
-    );
 }
 
 void TouchUi::drawAmplitudeEnvelope(const SynthSettings &settings) {
@@ -568,7 +523,21 @@ void TouchUi::drawAmplitudeEnvelope(const SynthSettings &settings) {
 }
 
 void TouchUi::drawEnvelope(const EnvelopeSettings &envelope) {
-    const char *labels[] = {"ATTACK", "DECAY", "SUSTAIN", "RELEASE"};
+    for (int index = 0; index < 4; ++index) {
+        drawEnvelopeSlider(envelope, index);
+    }
+}
+
+void TouchUi::drawEnvelopeSlider(
+    const EnvelopeSettings &envelope,
+    int index
+) {
+    static const char *labels[] = {
+        "ATTACK",
+        "DECAY",
+        "SUSTAIN",
+        "RELEASE"
+    };
     const float values[] = {
         envelope.attackMs,
         envelope.decayMs,
@@ -576,36 +545,226 @@ void TouchUi::drawEnvelope(const EnvelopeSettings &envelope) {
         envelope.releaseMs
     };
 
-    for (int index = 0; index < 4; ++index) {
-        char valueText[20];
-        float position;
-        if (index == 2) {
+    char valueText[20];
+    float position;
+    if (index == 2) {
+        snprintf(
+            valueText,
+            sizeof(valueText),
+            "%d%%",
+            static_cast<int>(roundf(values[index] * 100.0F))
+        );
+        position = values[index];
+    } else {
+        if (values[index] >= 1000.0F) {
             snprintf(
                 valueText,
                 sizeof(valueText),
-                "%d%%",
-                static_cast<int>(roundf(values[index] * 100.0F))
+                "%.2f s",
+                values[index] / 1000.0F
             );
-            position = values[index];
         } else {
-            if (values[index] >= 1000.0F) {
-                snprintf(
-                    valueText,
-                    sizeof(valueText),
-                    "%.2f s",
-                    values[index] / 1000.0F
-                );
-            } else {
-                snprintf(
-                    valueText,
-                    sizeof(valueText),
-                    "%.0f ms",
-                    values[index]
-                );
-            }
-            position = envelopeTimeToSlider(values[index]);
+            snprintf(
+                valueText,
+                sizeof(valueText),
+                "%.0f ms",
+                values[index]
+            );
         }
-        drawSlider(ENVELOPE_Y[index], labels[index], valueText, position);
+        position = envelopeTimeToSlider(values[index]);
+    }
+    drawSlider(ENVELOPE_Y[index], labels[index], valueText, position);
+}
+
+void TouchUi::drawFilterSlider(const FilterSettings &filter, int index) {
+    if (index == 0) {
+        char cutoffText[20];
+        if (filter.cutoffHz >= 1000.0F) {
+            snprintf(
+                cutoffText,
+                sizeof(cutoffText),
+                "%.2f kHz",
+                filter.cutoffHz / 1000.0F
+            );
+        } else {
+            snprintf(
+                cutoffText,
+                sizeof(cutoffText),
+                "%.0f Hz",
+                filter.cutoffHz
+            );
+        }
+        const float position =
+            logf(filter.cutoffHz / SYNTH_MIN_FILTER_CUTOFF_HZ) /
+            logf(SYNTH_MAX_FILTER_CUTOFF_HZ / SYNTH_MIN_FILTER_CUTOFF_HZ);
+        drawSlider(FILTER_MAIN_Y[index], "CUTOFF", cutoffText, position);
+        return;
+    }
+
+    char valueText[16];
+    const float value = index == 1 ? filter.resonance : filter.envelopeAmount;
+    snprintf(
+        valueText,
+        sizeof(valueText),
+        "%d%%",
+        static_cast<int>(roundf(value * 100.0F))
+    );
+    drawSlider(
+        FILTER_MAIN_Y[index],
+        index == 1 ? "RESONANCE" : "ENV AMT",
+        valueText,
+        value
+    );
+}
+
+void TouchUi::drawChangedSettings(
+    const SynthSettings &previous,
+    const SynthSettings &current
+) {
+    if (page_ == Page::Home) {
+        if (previous.masterLevel != current.masterLevel) {
+            char masterText[16];
+            snprintf(
+                masterText,
+                sizeof(masterText),
+                "%d%%",
+                static_cast<int>(roundf(current.masterLevel * 200.0F))
+            );
+            drawSlider(
+                215,
+                "MASTER",
+                masterText,
+                current.masterLevel / SYNTH_MAX_MASTER_LEVEL
+            );
+        }
+        return;
+    }
+
+    if (page_ == Page::Oscillator) {
+        const OscillatorSettings &oldOscillator =
+            previous.oscillators[selectedOscillator_];
+        const OscillatorSettings &newOscillator =
+            current.oscillators[selectedOscillator_];
+
+        if (oldOscillator.enabled != newOscillator.enabled) {
+            drawButton(
+                330,
+                48,
+                138,
+                38,
+                newOscillator.enabled ? "ENABLED" : "MUTED",
+                newOscillator.enabled
+            );
+        }
+        if (oldOscillator.waveform != newOscillator.waveform) {
+            const int oldIndex = static_cast<int>(oldOscillator.waveform);
+            const int newIndex = static_cast<int>(newOscillator.waveform);
+            drawButton(
+                12 + oldIndex * 115,
+                105,
+                105,
+                40,
+                WAVEFORM_LABELS[oldIndex],
+                false
+            );
+            drawButton(
+                12 + newIndex * 115,
+                105,
+                105,
+                40,
+                WAVEFORM_LABELS[newIndex],
+                true
+            );
+        }
+        if (oldOscillator.octave != newOscillator.octave) {
+            const int oldIndex =
+                oldOscillator.octave - MIN_OSCILLATOR_OCTAVE;
+            const int newIndex =
+                newOscillator.octave - MIN_OSCILLATOR_OCTAVE;
+            drawButton(
+                12 + oldIndex * 115,
+                160,
+                105,
+                40,
+                OCTAVE_LABELS[oldIndex],
+                false
+            );
+            drawButton(
+                12 + newIndex * 115,
+                160,
+                105,
+                40,
+                OCTAVE_LABELS[newIndex],
+                true
+            );
+        }
+        if (oldOscillator.level != newOscillator.level) {
+            char levelText[16];
+            snprintf(
+                levelText,
+                sizeof(levelText),
+                "%d%%",
+                static_cast<int>(roundf(newOscillator.level * 100.0F))
+            );
+            drawSlider(218, "LEVEL", levelText, newOscillator.level);
+        }
+        return;
+    }
+
+    if (page_ == Page::Filter) {
+        if (previous.filter.enabled != current.filter.enabled) {
+            drawButton(
+                330,
+                48,
+                138,
+                38,
+                current.filter.enabled ? "ENABLED" : "BYPASS",
+                current.filter.enabled
+            );
+        }
+
+        if (showFilterEnvelope_) {
+            const EnvelopeSettings &oldEnvelope = previous.filter.envelope;
+            const EnvelopeSettings &newEnvelope = current.filter.envelope;
+            const bool changed[] = {
+                oldEnvelope.attackMs != newEnvelope.attackMs,
+                oldEnvelope.decayMs != newEnvelope.decayMs,
+                oldEnvelope.sustainLevel != newEnvelope.sustainLevel,
+                oldEnvelope.releaseMs != newEnvelope.releaseMs
+            };
+            for (int index = 0; index < 4; ++index) {
+                if (changed[index]) {
+                    drawEnvelopeSlider(newEnvelope, index);
+                }
+            }
+            return;
+        }
+
+        const bool changed[] = {
+            previous.filter.cutoffHz != current.filter.cutoffHz,
+            previous.filter.resonance != current.filter.resonance,
+            previous.filter.envelopeAmount != current.filter.envelopeAmount
+        };
+        for (int index = 0; index < 3; ++index) {
+            if (changed[index]) {
+                drawFilterSlider(current.filter, index);
+            }
+        }
+        return;
+    }
+
+    const EnvelopeSettings &oldEnvelope = previous.amplitudeEnvelope;
+    const EnvelopeSettings &newEnvelope = current.amplitudeEnvelope;
+    const bool changed[] = {
+        oldEnvelope.attackMs != newEnvelope.attackMs,
+        oldEnvelope.decayMs != newEnvelope.decayMs,
+        oldEnvelope.sustainLevel != newEnvelope.sustainLevel,
+        oldEnvelope.releaseMs != newEnvelope.releaseMs
+    };
+    for (int index = 0; index < 4; ++index) {
+        if (changed[index]) {
+            drawEnvelopeSlider(newEnvelope, index);
+        }
     }
 }
 
@@ -640,6 +799,7 @@ void TouchUi::drawSlider(
     float normalized
 ) {
     normalized = clampUnit(normalized);
+    display_.fillRect(0, y, SCREEN_WIDTH, SLIDER_ROW_HEIGHT, TFT_BLACK);
     display_.setTextSize(1);
     display_.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
     display_.setTextDatum(ML_DATUM);
@@ -680,7 +840,11 @@ void TouchUi::handleTouchStart(
             0,
             3
         );
-        page_ = static_cast<Page>(pageIndex);
+        const Page selectedPage = static_cast<Page>(pageIndex);
+        if (selectedPage == page_) {
+            return;
+        }
+        page_ = selectedPage;
         activeSlider_ = Slider::None;
         pageDirty_ = true;
         return;
@@ -697,6 +861,9 @@ void TouchUi::handleTouchStart(
     if (page_ == Page::Oscillator) {
         for (size_t index = 0; index < OSCILLATOR_COUNT; ++index) {
             if (hit(x, y, 12 + static_cast<int>(index) * 62, 48, 56, 38)) {
+                if (selectedOscillator_ == index) {
+                    return;
+                }
                 selectedOscillator_ = index;
                 pageDirty_ = true;
                 return;
@@ -727,11 +894,17 @@ void TouchUi::handleTouchStart(
 
     if (page_ == Page::Filter) {
         if (hit(x, y, 12, 48, 130, 38)) {
+            if (!showFilterEnvelope_) {
+                return;
+            }
             showFilterEnvelope_ = false;
             pageDirty_ = true;
             return;
         }
         if (hit(x, y, 150, 48, 130, 38)) {
+            if (showFilterEnvelope_) {
+                return;
+            }
             showFilterEnvelope_ = true;
             pageDirty_ = true;
             return;

@@ -75,6 +75,12 @@ private:
     void drawFilter(const SynthSettings &settings);
     void drawAmplitudeEnvelope(const SynthSettings &settings);
     void drawEnvelope(const EnvelopeSettings &envelope);
+    void drawEnvelopeSlider(const EnvelopeSettings &envelope, int index);
+    void drawFilterSlider(const FilterSettings &filter, int index);
+    void drawChangedSettings(
+        const SynthSettings &previous,
+        const SynthSettings &current
+    );
     void drawButton(
         int x,
         int y,
