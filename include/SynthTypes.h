@@ -5,6 +5,12 @@
 constexpr size_t OSCILLATOR_COUNT = 4;
 constexpr int8_t MIN_OSCILLATOR_OCTAVE = -2;
 constexpr int8_t MAX_OSCILLATOR_OCTAVE = 1;
+constexpr float SYNTH_MIN_LEVEL = 0.0F;
+constexpr float SYNTH_MAX_OSCILLATOR_LEVEL = 1.0F;
+constexpr float SYNTH_MAX_MASTER_LEVEL = 0.5F;
+constexpr float SYNTH_MIN_FILTER_CUTOFF_HZ = 40.0F;
+constexpr float SYNTH_MAX_FILTER_CUTOFF_HZ = 18000.0F;
+constexpr float SYNTH_MAX_ENVELOPE_TIME_MS = 5000.0F;
 
 enum class Waveform : uint8_t {
     Sine,

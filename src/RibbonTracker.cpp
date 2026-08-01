@@ -14,6 +14,9 @@ RibbonTracker::RibbonTracker(
     } else if (config_.lookbackSamples > MAX_LOOKBACK_SAMPLES) {
         config_.lookbackSamples = MAX_LOOKBACK_SAMPLES;
     }
+    if (config_.pressConfirmSamples < 1) {
+        config_.pressConfirmSamples = 1;
+    }
 }
 
 RibbonTrackerResult RibbonTracker::result() const {
@@ -59,8 +62,14 @@ RibbonTrackerResult RibbonTracker::update(int raw) {
         resetDownwardTrend();
 
         if (raw >= config_.pressOnThreshold) {
-            state_ = State::Tracking;
-            acceptedRaw_ = raw;
+            ++pressCandidateSamples_;
+            if (pressCandidateSamples_ >= config_.pressConfirmSamples) {
+                state_ = State::Tracking;
+                acceptedRaw_ = raw;
+                pressCandidateSamples_ = 0;
+            }
+        } else {
+            pressCandidateSamples_ = 0;
         }
 
         return result();
@@ -68,6 +77,7 @@ RibbonTrackerResult RibbonTracker::update(int raw) {
 
     if (raw <= config_.pressOffThreshold) {
         state_ = State::Idle;
+        pressCandidateSamples_ = 0;
         previousRaw_ = raw;
         resetDownwardTrend();
         clearPending();

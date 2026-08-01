@@ -7,12 +7,17 @@ public:
     ControlState();
 
     SynthSettings snapshot();
-    void applyWebSettings(const SynthSettings &settings);
     void setRibbon(float baseFrequencyHz, bool gate);
+    void setOscillator(
+        size_t oscillatorIndex,
+        const OscillatorSettings &settings
+    );
+    void setFilter(const FilterSettings &settings);
+    void setAmplitudeEnvelope(const EnvelopeSettings &settings);
+    void setMasterLevel(float level);
     Waveform cycleWaveform(size_t oscillatorIndex);
 
 private:
     SynthSettings settings_;
     portMUX_TYPE mux_ = portMUX_INITIALIZER_UNLOCKED;
 };
-

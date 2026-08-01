@@ -1,7 +1,8 @@
 # Synthsuit
 
 ESP32 ribbon synthesizer with four oscillators, amplitude and filter ADSR
-envelopes, a bypassable low-pass filter, and a local web control surface.
+envelopes, a bypassable low-pass filter, an external touchscreen, and a local
+web control surface.
 
 ## Configure Wi-Fi
 
@@ -37,21 +38,51 @@ The serial monitor prints the ESP32's IP address after it connects. The API is
 available at either that address or `http://synthsuit.local` when mDNS works on
 the computer.
 
+## External touchscreen
+
+The firmware is configured for a 480x320 ILI9488 display with an XPT2046 touch
+controller. The display and touch controller share the SPI clock and MOSI
+lines:
+
+| Signal | ESP32 pin |
+| --- | ---: |
+| TFT SCK / touch T_CLK | GPIO2 |
+| TFT MOSI / touch T_DIN | GPIO21 |
+| Touch T_DO | GPIO22 |
+| TFT CS | GPIO27 |
+| TFT DC | GPIO26 |
+| TFT reset | GPIO25 |
+| Touch CS | GPIO32 |
+| Touch IRQ | GPIO37 |
+
+The first boot starts calibration from the UI task after audio and ribbon
+processing are running; its result is saved in nonvolatile storage for later
+boots. Hold the physical waveform button while resetting the device to repeat
+calibration. An unresponsive touch controller therefore cannot prevent the
+synth from playing. Touch IRQ is optional at runtime because the UI also polls
+the controller every 100 ms when idle.
+
+The touchscreen provides home, oscillator, filter, filter-envelope, and
+amplitude-envelope controls. Changes made on the touchscreen and through the
+web interface share the same synchronized synth state.
+
 ## Runtime tasks
 
 The firmware isolates time-sensitive work with four FreeRTOS tasks:
 
 - Audio synthesis and I2S run at priority 4 on core 1.
-- Ribbon and button sampling run every 4 ms at priority 3 on core 1.
-- Display updates run every 30 ms at priority 1 on core 0.
+- Ribbon and button sampling run every 4 ms at priority 3 on core 1. Ribbon
+  samples are paused during display/touch SPI transactions and resume after a
+  short electrical settling interval.
+- Touch input is checked every 20 ms and UI rendering is capped at 5 Hz on
+  core 0 at priority 1.
 - Wi-Fi and HTTP handling run at priority 1 on core 0.
 
 Ribbon pitch uses the averaged ADC reading through a short release guard.
 Suspicious downward movement is held for four ribbon updates (about 16 ms):
 reaching the note-off threshold discards those readings, while sustained
-movement continues as a delayed downward slide. Display smoothing is separate
-and cannot change the frequency sent to the audio engine. After note-off, the
-oscillator holds its last active pitch while the amplitude envelope releases.
+movement continues as a delayed downward slide. After note-off, the oscillator
+holds its last active pitch while the amplitude envelope releases.
 
 ## Run the web control surface
 

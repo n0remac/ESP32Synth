@@ -29,7 +29,6 @@ constexpr size_t WIFI_NETWORK_COUNT =
     sizeof(WIFI_NETWORKS) / sizeof(WIFI_NETWORKS[0]);
 constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS = 8000;
 constexpr uint32_t WIFI_RECONNECT_INTERVAL_MS = 10000;
-constexpr float MAX_ENVELOPE_TIME_MS = 5000.0F;
 
 void applyEnvelopePatch(
     JsonObject source,
@@ -38,29 +37,29 @@ void applyEnvelopePatch(
     if (source.containsKey("attackMs")) {
         target.attackMs = constrain(
             source["attackMs"].as<float>(),
-            0.0F,
-            MAX_ENVELOPE_TIME_MS
+            SYNTH_MIN_LEVEL,
+            SYNTH_MAX_ENVELOPE_TIME_MS
         );
     }
     if (source.containsKey("decayMs")) {
         target.decayMs = constrain(
             source["decayMs"].as<float>(),
-            0.0F,
-            MAX_ENVELOPE_TIME_MS
+            SYNTH_MIN_LEVEL,
+            SYNTH_MAX_ENVELOPE_TIME_MS
         );
     }
     if (source.containsKey("sustainLevel")) {
         target.sustainLevel = constrain(
             source["sustainLevel"].as<float>(),
-            0.0F,
+            SYNTH_MIN_LEVEL,
             1.0F
         );
     }
     if (source.containsKey("releaseMs")) {
         target.releaseMs = constrain(
             source["releaseMs"].as<float>(),
-            0.0F,
-            MAX_ENVELOPE_TIME_MS
+            SYNTH_MIN_LEVEL,
+            SYNTH_MAX_ENVELOPE_TIME_MS
         );
     }
 }
@@ -237,12 +236,13 @@ void NetworkControl::handlePatchState() {
     }
 
     SynthSettings settings = controlState_.snapshot();
+    bool oscillatorChanged[OSCILLATOR_COUNT] = {};
 
     if (document.containsKey("masterLevel")) {
         settings.masterLevel = constrain(
             document["masterLevel"].as<float>(),
-            0.0F,
-            0.5F
+            SYNTH_MIN_LEVEL,
+            SYNTH_MAX_MASTER_LEVEL
         );
     }
 
@@ -254,21 +254,21 @@ void NetworkControl::handlePatchState() {
         if (filter.containsKey("cutoffHz")) {
             settings.filter.cutoffHz = constrain(
                 filter["cutoffHz"].as<float>(),
-                40.0F,
-                18000.0F
+                SYNTH_MIN_FILTER_CUTOFF_HZ,
+                SYNTH_MAX_FILTER_CUTOFF_HZ
             );
         }
         if (filter.containsKey("resonance")) {
             settings.filter.resonance = constrain(
                 filter["resonance"].as<float>(),
-                0.0F,
+                SYNTH_MIN_LEVEL,
                 1.0F
             );
         }
         if (filter.containsKey("envelopeAmount")) {
             settings.filter.envelopeAmount = constrain(
                 filter["envelopeAmount"].as<float>(),
-                0.0F,
+                SYNTH_MIN_LEVEL,
                 1.0F
             );
         }
@@ -307,6 +307,7 @@ void NetworkControl::handlePatchState() {
             }
 
             OscillatorSettings &target = settings.oscillators[index];
+            oscillatorChanged[index] = true;
 
             if (oscillator.containsKey("waveform")) {
                 Waveform waveform;
@@ -331,8 +332,8 @@ void NetworkControl::handlePatchState() {
             if (oscillator.containsKey("level")) {
                 target.level = constrain(
                     oscillator["level"].as<float>(),
-                    0.0F,
-                    1.0F
+                    SYNTH_MIN_LEVEL,
+                    SYNTH_MAX_OSCILLATOR_LEVEL
                 );
             }
             if (oscillator.containsKey("enabled")) {
@@ -341,7 +342,20 @@ void NetworkControl::handlePatchState() {
         }
     }
 
-    controlState_.applyWebSettings(settings);
+    if (document.containsKey("masterLevel")) {
+        controlState_.setMasterLevel(settings.masterLevel);
+    }
+    if (!filter.isNull()) {
+        controlState_.setFilter(settings.filter);
+    }
+    if (!amplitudeEnvelope.isNull()) {
+        controlState_.setAmplitudeEnvelope(settings.amplitudeEnvelope);
+    }
+    for (size_t index = 0; index < OSCILLATOR_COUNT; ++index) {
+        if (oscillatorChanged[index]) {
+            controlState_.setOscillator(index, settings.oscillators[index]);
+        }
+    }
     sendState();
 }
 

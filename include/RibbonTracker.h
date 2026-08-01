@@ -9,6 +9,7 @@ struct RibbonTrackerConfig {
     int releaseDropThreshold;
     int upwardRecoveryThreshold;
     size_t lookbackSamples;
+    size_t pressConfirmSamples;
 };
 
 struct RibbonTrackerResult {
@@ -49,6 +50,7 @@ private:
     int downwardTrendStartRaw_ = 0;
     size_t downwardTrendSamples_ = 0;
     size_t stableCandidateSamples_ = 0;
+    size_t pressCandidateSamples_ = 0;
     bool lookbackReleased_ = false;
     int pending_[MAX_LOOKBACK_SAMPLES + 1] = {};
     size_t pendingHead_ = 0;

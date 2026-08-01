@@ -10,7 +10,18 @@ constexpr RibbonTrackerConfig TEST_CONFIG = {
     6,
     32,
     12,
-    4
+    4,
+    1
+};
+
+constexpr RibbonTrackerConfig CONFIRMED_PRESS_CONFIG = {
+    80,
+    40,
+    6,
+    32,
+    12,
+    4,
+    3
 };
 
 void testIdleAndPressHysteresis() {
@@ -128,6 +139,19 @@ void testRepressStartsAtNewPosition() {
     assert(repressed.pitchRaw == 1500);
 }
 
+void testPressRequiresConsecutiveSamplesWhenConfigured() {
+    RibbonTracker tracker(CONFIRMED_PRESS_CONFIG);
+
+    assert(!tracker.update(100).gate);
+    assert(!tracker.update(0).gate);
+    assert(!tracker.update(100).gate);
+    assert(!tracker.update(100).gate);
+
+    const RibbonTrackerResult pressed = tracker.update(100);
+    assert(pressed.gate);
+    assert(pressed.pitchRaw == 100);
+}
+
 }  // namespace
 
 int main() {
@@ -139,5 +163,6 @@ int main() {
     testSmallMovementsAreNotFrozen();
     testGradualReleaseUsesCumulativeDrop();
     testRepressStartsAtNewPosition();
+    testPressRequiresConsecutiveSamplesWhenConfigured();
     return 0;
 }

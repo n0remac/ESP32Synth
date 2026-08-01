@@ -2,26 +2,27 @@
 
 Synthsuit is firmware for a LilyGo T-Display built around an ESP32. It reads a
 ribbon controller, generates a four-oscillator synthesizer voice with amplitude
-and filter ADSR envelopes, sends stereo samples to an I2S amplifier, displays
-the current state, and exposes the synthesizer controls over a local HTTP API.
-A separate static web application provides a browser-based control surface for
-that API.
+and filter ADSR envelopes, sends stereo samples to an I2S amplifier, provides a
+touchscreen control surface, and exposes the synthesizer controls over a local
+HTTP API. A separate static web application provides a browser-based control
+surface for that API.
 
 ## Where the program starts
 
 PlatformIO builds the project with the Arduino framework using the environment
 in [`platformio.ini`](platformio.ini#L1). The first project-owned function
-called by Arduino is [`setup()` in `src/main.cpp`](src/main.cpp#L368).
+called by Arduino is [`setup()` in `src/main.cpp`](src/main.cpp#L291).
 
 `setup()`:
 
 1. Initializes serial output, the ribbon input, and the hardware button.
-2. Initializes the TFT display.
+2. Initializes the display and loads any stored touch calibration.
 3. Configures the I2S audio output.
 4. Starts the audio task and plays a short startup tone.
-5. Starts the ribbon, display, and network tasks.
+5. Starts the ribbon, UI, and network tasks. A calibration explicitly requested
+   with the hardware button runs from the UI task after audio startup.
 
-The Arduino [`loop()` function](src/main.cpp#L459) is intentionally idle. It
+The Arduino [`loop()` function](src/main.cpp#L378) is intentionally idle. It
 sleeps because all recurring runtime work belongs to dedicated FreeRTOS tasks.
 In other words, the task functions are the program's real main loops.
 
@@ -36,28 +37,31 @@ flowchart LR
     Browser["Web control surface"] --> API["NetworkControl HTTP API"]
     API --> State
 
+    Touch["Touchscreen"] --> UiTask["uiTask"]
+    UiTask --> TouchUi["TouchUi"]
+    TouchUi --> State
+
     State --> AudioTask["audioTask"]
     AudioTask --> Engine["SynthEngine"]
     Engine --> I2S["I2S amplifier output"]
 
-    State --> DisplayTask["displayTask"]
-    Reading --> DisplayTask
-    API --> DisplayTask
-    DisplayTask --> TFT["TFT display"]
+    State --> UiTask
+    Reading --> UiTask
+    UiTask --> TFT["TFT display"]
 ```
 
 The four tasks are created in
-[`setup()`](src/main.cpp#L368) and divide the work as follows:
+[`setup()`](src/main.cpp#L291) and divide the work as follows:
 
 | Task | Core / priority | Responsibility |
 | --- | --- | --- |
-| [`audioTask`](src/main.cpp#L103) | Core 1 / priority 4 | Snapshots the shared settings, renders the next audio block, and writes it to I2S. |
-| [`ribbonTask`](src/main.cpp#L274) | Core 1 / priority 3 | Samples the ribbon and button every 4 ms, derives pitch and gate state, and updates shared state. |
-| [`displayTask`](src/main.cpp#L315) | Core 0 / priority 1 | Reads ribbon and synthesizer snapshots every 30 ms and draws status on the TFT. |
-| [`networkTask`](src/main.cpp#L355) | Core 0 / priority 1 | Connects Wi-Fi, starts the HTTP server, handles clients, and attempts reconnects. |
+| [`audioTask`](src/main.cpp#L119) | Core 1 / priority 4 | Snapshots the shared settings, renders the next audio block, and writes it to I2S. |
+| [`ribbonTask`](src/main.cpp#L203) | Core 1 / priority 3 | Samples the ribbon and button every 4 ms, derives pitch and gate state, and updates shared state. |
+| [`uiTask`](src/main.cpp#L239) | Core 0 / priority 1 | Polls touch every 10 ms, applies control changes, and renders dirty UI state at up to 20 Hz. |
+| [`networkTask`](src/main.cpp#L278) | Core 0 / priority 1 | Connects Wi-Fi, starts the HTTP server, handles clients, and attempts reconnects. |
 
 The audio and ribbon tasks share core 1 because they are the timing-sensitive
-instrument path. Display and networking run on core 0 at lower priority.
+instrument path. Touch UI and networking run on core 0 at lower priority.
 
 ## Firmware modules
 
@@ -71,20 +75,20 @@ connects all firmware modules. Its global objects include the display,
 
 Important paths through this file are:
 
-- [`setupI2S()`](src/main.cpp#L70) configures the ESP32 I2S peripheral for the
+- [`setupI2S()`](src/main.cpp#L86) configures the ESP32 I2S peripheral for the
   MAX98357 amplifier.
-- [`audioTask()`](src/main.cpp#L103) connects shared settings to audio
+- [`audioTask()`](src/main.cpp#L119) connects shared settings to audio
   rendering and I2S output.
-- [`readRibbonAveraged()`](src/main.cpp#L145) samples the ribbon ADC.
-- [`ribbonTask()`](src/main.cpp#L289) passes averaged ribbon readings through
+- [`readRibbonAveraged()`](src/main.cpp#L161) samples the ribbon ADC.
+- [`ribbonTask()`](src/main.cpp#L203) passes averaged ribbon readings through
   [`RibbonTracker`](include/RibbonTracker.h), then converts the accepted
   position into gate, percentage, and logarithmic pitch values. The tracker
   freezes suspicious downward readings briefly so a release transient cannot
   pull down the pitch, and note-off keeps the accepted pitch stable while the
   amplitude envelope releases.
-- [`displayTask()`](src/main.cpp#L315) connects current ribbon, network, and
-  synthesizer state to the TFT.
-- [`networkTask()`](src/main.cpp#L355) gives `NetworkControl` its recurring
+- [`uiTask()`](src/main.cpp#L239) connects current ribbon, network, and
+  synthesizer state to the touchscreen UI.
+- [`networkTask()`](src/main.cpp#L278) gives `NetworkControl` its recurring
   service loop.
 
 ### `SynthTypes`: shared data model
@@ -100,7 +104,7 @@ between the rest of the firmware:
 
 [`src/SynthTypes.cpp`](src/SynthTypes.cpp#L5) supplies the default synthesizer
 settings and converts waveform values between enum and text representations.
-Those text conversions are shared by the display and JSON API.
+Those text conversions are shared by the touchscreen and JSON API.
 
 ### `ControlState`: synchronization boundary
 
@@ -109,17 +113,38 @@ otherwise independent tasks. It owns one `SynthSettings` value and protects it
 with an ESP32 critical-section mutex.
 
 Its implementation in [`src/ControlState.cpp`](src/ControlState.cpp#L3)
-supports three update paths:
+supports several focused update paths:
 
-- The ribbon task updates base frequency and gate through
-  [`setRibbon()`](src/ControlState.cpp#L29).
+- The ribbon task updates base frequency and gate through `setRibbon()`.
 - The physical button cycles an oscillator waveform through
-  [`cycleWaveform()`](src/ControlState.cpp#L36).
-- The network API applies oscillator, envelope, filter, and master-level
-  settings through [`applyWebSettings()`](src/ControlState.cpp#L17).
+  `cycleWaveform()`.
+- The touchscreen and network API use focused setters for oscillator, filter,
+  envelope, and master-level changes so unrelated concurrent updates are not
+  overwritten.
 
 Consumers call [`snapshot()`](src/ControlState.cpp#L7) to get a consistent copy
-without retaining the lock while doing audio, display, or network work.
+without retaining the lock while doing audio, UI, or network work.
+
+### `TouchUi`: local control surface
+
+[`TouchUi`](include/TouchUi.h#L8) owns touchscreen calibration, navigation,
+hit-testing, sliders, and rendering for the 480x320 display. Calibration is
+stored through ESP32 `Preferences`; holding the hardware button during reset
+schedules calibration after the synth tasks start. Missing calibration is also
+scheduled automatically without blocking audio or ribbon processing. The UI
+checks XPT2046 IRQ on GPIO37 every 20 ms and falls back to polling the touch
+controller every 100 ms while idle.
+
+Display/touch SPI transactions and ribbon ADC sampling share a short critical
+window in `main.cpp`. The ribbon task skips samples while the UI owns that
+window and waits for switching noise to settle before sampling resumes. A new
+press must also remain above the gate threshold for three consecutive samples,
+which prevents a single display or touch transient from triggering a note.
+
+The home page shows pitch, gate, and master level. Other pages edit all four
+oscillators, filter cutoff/resonance/bypass, filter ADSR, and amplitude ADSR.
+The UI writes directly to `ControlState`; it does not make HTTP requests back
+to the device.
 
 ### `SynthEngine`: audio generation
 

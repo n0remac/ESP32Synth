@@ -1,16 +1,19 @@
 #include <Arduino.h>
 #include <TFT_eSPI.h>
 #include <driver/i2s.h>
+#include <freertos/semphr.h>
 #include <math.h>
 
 #include "ControlState.h"
 #include "NetworkControl.h"
 #include "RibbonTracker.h"
 #include "SynthEngine.h"
+#include "TouchUi.h"
 
 namespace {
 
 constexpr uint8_t RIBBON_PIN = 33;
+constexpr uint8_t TOUCH_IRQ_PIN = 37;
 // One face button on the original TTGO T-Display is active-low on GPIO 35.
 // The board supplies its pull-up because GPIO 35 has no internal pull-up.
 constexpr uint8_t WAVEFORM_BUTTON_PIN = 35;
@@ -26,10 +29,12 @@ constexpr int RIBBON_DOWNWARD_NOISE_FLOOR = 6;
 constexpr int RIBBON_RELEASE_DROP_THRESHOLD = 32;
 constexpr int RIBBON_UPWARD_RECOVERY_THRESHOLD = 12;
 constexpr size_t RIBBON_LOOKBACK_SAMPLES = 4;
+constexpr size_t RIBBON_PRESS_CONFIRM_SAMPLES = 3;
 
 constexpr int SAMPLE_COUNT = 16;
 constexpr uint32_t RIBBON_TASK_INTERVAL_MS = 4;
-constexpr uint32_t DISPLAY_TASK_INTERVAL_MS = 30;
+constexpr uint32_t UI_TASK_INTERVAL_MS = 20;
+constexpr uint32_t UI_ADC_SETTLE_US = 1000;
 constexpr uint32_t NETWORK_TASK_INTERVAL_MS = 2;
 constexpr uint32_t LOG_INTERVAL_MS = 250;
 
@@ -54,6 +59,7 @@ TFT_eSPI display;
 ControlState controlState;
 NetworkControl networkControl(controlState);
 SynthEngine synthEngine(SAMPLE_RATE, BUFFER_FRAMES);
+TouchUi touchUi(display, controlState, TOUCH_IRQ_PIN);
 RibbonTracker ribbonTracker(
     {
         PRESS_ON_THRESHOLD,
@@ -61,7 +67,8 @@ RibbonTracker ribbonTracker(
         RIBBON_DOWNWARD_NOISE_FLOOR,
         RIBBON_RELEASE_DROP_THRESHOLD,
         RIBBON_UPWARD_RECOVERY_THRESHOLD,
-        RIBBON_LOOKBACK_SAMPLES
+        RIBBON_LOOKBACK_SAMPLES,
+        RIBBON_PRESS_CONFIRM_SAMPLES
     },
     RIBBON_MIN
 );
@@ -70,8 +77,6 @@ float lastPlayedFrequencyHz = MIN_FREQUENCY_HZ;
 bool lastButtonReading = HIGH;
 bool stableButtonState = HIGH;
 uint32_t lastButtonChange = 0;
-float filteredDisplayRibbon = 0.0F;
-bool displayRibbonFilterInitialized = false;
 RibbonReading latestRibbonReading = {
     0,
     0,
@@ -79,6 +84,8 @@ RibbonReading latestRibbonReading = {
     false
 };
 portMUX_TYPE ribbonReadingMux = portMUX_INITIALIZER_UNLOCKED;
+StaticSemaphore_t displayTouchMutexStorage;
+SemaphoreHandle_t displayTouchMutex = nullptr;
 
 int16_t audioSamples[BUFFER_FRAMES * 2];
 
@@ -168,28 +175,20 @@ int readRibbonAveraged() {
     return static_cast<int>(total / SAMPLE_COUNT);
 }
 
-float filterDisplayRibbon(int raw) {
-    if (!displayRibbonFilterInitialized) {
-        filteredDisplayRibbon = static_cast<float>(raw);
-        displayRibbonFilterInitialized = true;
-        return filteredDisplayRibbon;
+bool tryReadRibbon(int &raw) {
+    if (
+        displayTouchMutex != nullptr &&
+        xSemaphoreTake(displayTouchMutex, 0) != pdTRUE
+    ) {
+        return false;
     }
 
-    const float difference =
-        fabsf(static_cast<float>(raw) - filteredDisplayRibbon);
+    raw = readRibbonAveraged();
 
-    float alpha;
-    if (difference > 80.0F) {
-        alpha = 0.60F;
-    } else if (difference > 20.0F) {
-        alpha = 0.25F;
-    } else {
-        alpha = 0.02F;
+    if (displayTouchMutex != nullptr) {
+        xSemaphoreGive(displayTouchMutex);
     }
-
-    filteredDisplayRibbon +=
-        alpha * (static_cast<float>(raw) - filteredDisplayRibbon);
-    return filteredDisplayRibbon;
+    return true;
 }
 
 int rawToPercent(int raw) {
@@ -223,69 +222,6 @@ RibbonReading snapshotRibbonReading() {
     return reading;
 }
 
-void drawStaticInterface() {
-    display.fillScreen(TFT_BLACK);
-    display.setTextDatum(MC_DATUM);
-    display.setTextColor(TFT_WHITE, TFT_BLACK);
-    display.setTextSize(1);
-    display.drawString("SYNTHSUIT // 4 OSC", 120, 12);
-    display.drawRect(15, 105, 210, 20, TFT_WHITE);
-}
-
-void drawReading(
-    int percent,
-    float frequency,
-    bool pressed,
-    const SynthSettings &settings
-) {
-    display.fillRect(0, 27, 240, 70, TFT_BLACK);
-
-    char percentText[12];
-    snprintf(percentText, sizeof(percentText), "%d%%", percent);
-
-    display.setTextDatum(MC_DATUM);
-    display.setTextColor(TFT_CYAN, TFT_BLACK);
-    display.setTextSize(4);
-    display.drawString(percentText, 120, 52);
-
-    char statusText[80];
-    snprintf(
-        statusText,
-        sizeof(statusText),
-        "OSC1:%s  %.0fHz  %s",
-        waveformName(settings.oscillators[0].waveform),
-        frequency,
-        pressed ? "PLAY" : "RELEASED"
-    );
-
-    display.setTextColor(TFT_WHITE, TFT_BLACK);
-    display.setTextSize(1);
-    display.drawString(statusText, 120, 83);
-
-    char networkText[48];
-    snprintf(
-        networkText,
-        sizeof(networkText),
-        "NET:%s  LPF:%.0fHz",
-        networkControl.address().c_str(),
-        settings.filter.cutoffHz
-    );
-    display.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
-    display.drawString(networkText, 120, 94);
-
-    display.fillRect(18, 108, 204, 14, TFT_DARKGREY);
-    const int filledWidth = map(percent, 0, 100, 0, 204);
-    if (filledWidth > 0) {
-        display.fillRect(
-            18,
-            108,
-            filledWidth,
-            14,
-            pressed ? TFT_GREEN : TFT_DARKGREY
-        );
-    }
-}
-
 void ribbonTask(void *parameter) {
     (void)parameter;
 
@@ -294,7 +230,14 @@ void ribbonTask(void *parameter) {
     while (true) {
         updateWaveformButton(millis());
 
-        const int raw = readRibbonAveraged();
+        int raw = 0;
+        if (!tryReadRibbon(raw)) {
+            vTaskDelayUntil(
+                &nextWake,
+                pdMS_TO_TICKS(RIBBON_TASK_INTERVAL_MS)
+            );
+            continue;
+        }
 
         const RibbonTrackerResult trackedRibbon = ribbonTracker.update(raw);
 
@@ -322,25 +265,31 @@ void ribbonTask(void *parameter) {
     }
 }
 
-void displayTask(void *parameter) {
+void uiTask(void *parameter) {
     (void)parameter;
 
-    TickType_t nextWake = xTaskGetTickCount();
     uint32_t lastLogUpdate = 0;
 
     while (true) {
         const RibbonReading reading = snapshotRibbonReading();
-        const int displayPercent = rawToPercent(
-            static_cast<int>(filterDisplayRibbon(reading.raw))
-        );
         const SynthSettings settings = controlState.snapshot();
+        const String networkAddress = networkControl.address();
 
-        drawReading(
-            displayPercent,
+        if (displayTouchMutex != nullptr) {
+            xSemaphoreTake(displayTouchMutex, portMAX_DELAY);
+        }
+        touchUi.update(
+            millis(),
+            settings,
             reading.frequencyHz,
             reading.pressed,
-            settings
+            networkAddress.c_str()
         );
+        // Let display/touch switching noise settle before ADC sampling resumes.
+        delayMicroseconds(UI_ADC_SETTLE_US);
+        if (displayTouchMutex != nullptr) {
+            xSemaphoreGive(displayTouchMutex);
+        }
 
         const uint32_t now = millis();
         if (now - lastLogUpdate >= LOG_INTERVAL_MS) {
@@ -355,10 +304,11 @@ void displayTask(void *parameter) {
             );
         }
 
-        vTaskDelayUntil(
-            &nextWake,
-            pdMS_TO_TICKS(DISPLAY_TASK_INTERVAL_MS)
-        );
+        // Never use vTaskDelayUntil here. A full-screen SPI frame can take
+        // longer than the nominal period, which makes delay-until repeatedly
+        // return without blocking while it catches up. That starves CPU 0's
+        // idle task and trips the task watchdog.
+        vTaskDelay(pdMS_TO_TICKS(UI_TASK_INTERVAL_MS));
     }
 }
 
@@ -382,12 +332,11 @@ void setup() {
     pinMode(WAVEFORM_BUTTON_PIN, INPUT);
     analogReadResolution(12);
     analogSetPinAttenuation(RIBBON_PIN, ADC_11db);
+    displayTouchMutex = xSemaphoreCreateMutexStatic(
+        &displayTouchMutexStorage
+    );
 
-    display.init();
-    display.setRotation(1);
-    pinMode(TFT_BL, OUTPUT);
-    digitalWrite(TFT_BL, TFT_BACKLIGHT_ON);
-    drawStaticInterface();
+    touchUi.begin(digitalRead(WAVEFORM_BUTTON_PIN) == LOW);
 
     const esp_err_t i2sResult = setupI2S();
     BaseType_t audioTaskResult = pdFAIL;
@@ -433,10 +382,10 @@ void setup() {
         nullptr,
         1
     );
-    const BaseType_t displayTaskResult = xTaskCreatePinnedToCore(
-        displayTask,
-        "display",
-        4096,
+    const BaseType_t uiTaskResult = xTaskCreatePinnedToCore(
+        uiTask,
+        "ui",
+        6144,
         nullptr,
         1,
         nullptr,
@@ -457,8 +406,8 @@ void setup() {
         ribbonTaskResult == pdPASS ? "running" : "failed"
     );
     Serial.printf(
-        "Display task: %s\n",
-        displayTaskResult == pdPASS ? "running" : "failed"
+        "UI task: %s\n",
+        uiTaskResult == pdPASS ? "running" : "failed"
     );
     Serial.printf(
         "Network task: %s\n",
