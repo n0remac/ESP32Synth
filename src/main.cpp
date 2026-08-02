@@ -45,6 +45,8 @@ constexpr gpio_num_t I2S_DOUT = GPIO_NUM_15;
 
 constexpr int SAMPLE_RATE = 44100;
 constexpr int BUFFER_FRAMES = 128;
+constexpr uint32_t AUDIO_BLOCK_DEADLINE_US =
+    static_cast<uint32_t>(BUFFER_FRAMES) * 1000000UL / SAMPLE_RATE;
 constexpr float MIN_FREQUENCY_HZ = 110.0F;
 constexpr float MAX_FREQUENCY_HZ = 1760.0F;
 
@@ -88,6 +90,8 @@ StaticSemaphore_t displayTouchMutexStorage;
 SemaphoreHandle_t displayTouchMutex = nullptr;
 
 int16_t audioSamples[BUFFER_FRAMES * 2];
+volatile uint32_t maximumAudioRenderUs = 0;
+volatile uint32_t audioDeadlineMisses = 0;
 
 esp_err_t setupI2S() {
     i2s_config_t config = {};
@@ -127,7 +131,15 @@ void audioTask(void *parameter) {
 
     while (true) {
         const SynthSettings settings = controlState.snapshot();
+        const uint32_t renderStarted = micros();
         synthEngine.render(settings, audioSamples);
+        const uint32_t renderDuration = micros() - renderStarted;
+        if (renderDuration > maximumAudioRenderUs) {
+            maximumAudioRenderUs = renderDuration;
+        }
+        if (renderDuration > AUDIO_BLOCK_DEADLINE_US) {
+            ++audioDeadlineMisses;
+        }
 
         size_t bytesWritten = 0;
         i2s_write(
@@ -295,12 +307,16 @@ void uiTask(void *parameter) {
         if (now - lastLogUpdate >= LOG_INTERVAL_MS) {
             lastLogUpdate = now;
             Serial.printf(
-                "raw=%d frequency=%.1f gate=%s osc1=%s filter=%.0fHz\n",
+                "raw=%d frequency=%.1f gate=%s osc1=%s filter=%.0fHz "
+                "audioMax=%luus misses=%lu heap=%u\n",
                 reading.raw,
                 reading.frequencyHz,
                 reading.pressed ? "on" : "off",
                 waveformName(settings.oscillators[0].waveform),
-                settings.filter.cutoffHz
+                settings.filter.cutoffHz,
+                static_cast<unsigned long>(maximumAudioRenderUs),
+                static_cast<unsigned long>(audioDeadlineMisses),
+                ESP.getFreeHeap()
             );
         }
 
@@ -339,40 +355,8 @@ void setup() {
     touchUi.begin(digitalRead(WAVEFORM_BUTTON_PIN) == LOW);
 
     const esp_err_t i2sResult = setupI2S();
-    BaseType_t audioTaskResult = pdFAIL;
-    if (i2sResult == ESP_OK) {
-        audioTaskResult = xTaskCreatePinnedToCore(
-            audioTask,
-            "audio",
-            4096,
-            nullptr,
-            4,
-            nullptr,
-            1
-        );
-    }
-
-    Serial.println();
-    Serial.println("Synthsuit four-oscillator synthesizer started");
-    Serial.printf(
-        "I2S setup: %s (%d)\n",
-        i2sResult == ESP_OK ? "ready" : "failed",
-        static_cast<int>(i2sResult)
-    );
-    Serial.printf(
-        "Audio task: %s (%ld)\n",
-        audioTaskResult == pdPASS ? "running" : "failed",
-        static_cast<long>(audioTaskResult)
-    );
-
-    // A short startup tone verifies the I2S wiring.
-    if (audioTaskResult == pdPASS) {
-        SynthSettings settings = controlState.snapshot();
-        controlState.setRibbon(440.0F, true);
-        delay(500);
-        controlState.setRibbon(settings.baseFrequencyHz, false);
-    }
-
+    // Create control and display tasks before starting the higher-priority
+    // audio task. The first page can then render even if audio later overruns.
     const BaseType_t ribbonTaskResult = xTaskCreatePinnedToCore(
         ribbonTask,
         "ribbon",
@@ -399,6 +383,31 @@ void setup() {
         1,
         nullptr,
         0
+    );
+    BaseType_t audioTaskResult = pdFAIL;
+    if (i2sResult == ESP_OK) {
+        audioTaskResult = xTaskCreatePinnedToCore(
+            audioTask,
+            "audio",
+            4096,
+            nullptr,
+            4,
+            nullptr,
+            1
+        );
+    }
+
+    Serial.println();
+    Serial.println("Synthsuit four-oscillator synthesizer started");
+    Serial.printf(
+        "I2S setup: %s (%d)\n",
+        i2sResult == ESP_OK ? "ready" : "failed",
+        static_cast<int>(i2sResult)
+    );
+    Serial.printf(
+        "Audio task: %s (%ld)\n",
+        audioTaskResult == pdPASS ? "running" : "failed",
+        static_cast<long>(audioTaskResult)
     );
 
     Serial.printf(

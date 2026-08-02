@@ -74,6 +74,74 @@ void serializeEnvelope(
     target["releaseMs"] = source.releaseMs;
 }
 
+void applyDelayPatch(JsonObject source, DelaySettings &target) {
+    if (source.containsKey("enabled")) {
+        target.enabled = source["enabled"].as<bool>();
+    }
+    if (source.containsKey("timeMs")) {
+        target.timeMs = constrain(
+            source["timeMs"].as<float>(),
+            SYNTH_MIN_DELAY_TIME_MS,
+            SYNTH_MAX_DELAY_TIME_MS
+        );
+    }
+    if (source.containsKey("feedback")) {
+        target.feedback = constrain(
+            source["feedback"].as<float>(),
+            SYNTH_MIN_LEVEL,
+            SYNTH_MAX_DELAY_FEEDBACK
+        );
+    }
+    if (source.containsKey("mix")) {
+        target.mix = constrain(
+            source["mix"].as<float>(),
+            SYNTH_MIN_LEVEL,
+            1.0F
+        );
+    }
+}
+
+void applyReverbPatch(JsonObject source, ReverbSettings &target) {
+    if (source.containsKey("enabled")) {
+        target.enabled = source["enabled"].as<bool>();
+    }
+    if (source.containsKey("roomSize")) {
+        target.roomSize = constrain(
+            source["roomSize"].as<float>(),
+            SYNTH_MIN_LEVEL,
+            1.0F
+        );
+    }
+    if (source.containsKey("damping")) {
+        target.damping = constrain(
+            source["damping"].as<float>(),
+            SYNTH_MIN_LEVEL,
+            1.0F
+        );
+    }
+    if (source.containsKey("mix")) {
+        target.mix = constrain(
+            source["mix"].as<float>(),
+            SYNTH_MIN_LEVEL,
+            1.0F
+        );
+    }
+}
+
+void serializeDelay(JsonObject target, const DelaySettings &source) {
+    target["enabled"] = source.enabled;
+    target["timeMs"] = source.timeMs;
+    target["feedback"] = source.feedback;
+    target["mix"] = source.mix;
+}
+
+void serializeReverb(JsonObject target, const ReverbSettings &source) {
+    target["enabled"] = source.enabled;
+    target["roomSize"] = source.roomSize;
+    target["damping"] = source.damping;
+    target["mix"] = source.mix;
+}
+
 }  // namespace
 
 NetworkControl::NetworkControl(ControlState &controlState)
@@ -227,7 +295,7 @@ void NetworkControl::handlePatchState() {
         return;
     }
 
-    StaticJsonDocument<2048> document;
+    StaticJsonDocument<2560> document;
     const DeserializationError error =
         deserializeJson(document, server_.arg("plain"));
     if (error) {
@@ -287,6 +355,16 @@ void NetworkControl::handlePatchState() {
             amplitudeEnvelope,
             settings.amplitudeEnvelope
         );
+    }
+
+    JsonObject effects = document["effects"];
+    JsonObject delay = effects["delay"];
+    JsonObject reverb = effects["reverb"];
+    if (!delay.isNull()) {
+        applyDelayPatch(delay, settings.effects.delay);
+    }
+    if (!reverb.isNull()) {
+        applyReverbPatch(reverb, settings.effects.reverb);
     }
 
     JsonArray oscillators = document["oscillators"];
@@ -351,6 +429,12 @@ void NetworkControl::handlePatchState() {
     if (!amplitudeEnvelope.isNull()) {
         controlState_.setAmplitudeEnvelope(settings.amplitudeEnvelope);
     }
+    if (!delay.isNull()) {
+        controlState_.setDelay(settings.effects.delay);
+    }
+    if (!reverb.isNull()) {
+        controlState_.setReverb(settings.effects.reverb);
+    }
     for (size_t index = 0; index < OSCILLATOR_COUNT; ++index) {
         if (oscillatorChanged[index]) {
             controlState_.setOscillator(index, settings.oscillators[index]);
@@ -374,7 +458,7 @@ void NetworkControl::handleNotFound() {
 
 void NetworkControl::sendState() {
     const SynthSettings settings = controlState_.snapshot();
-    StaticJsonDocument<2048> document;
+    StaticJsonDocument<2560> document;
 
     JsonObject device = document.createNestedObject("device");
     device["hostname"] = SYNTH_WIFI_HOSTNAME;
@@ -400,6 +484,16 @@ void NetworkControl::sendState() {
         settings.amplitudeEnvelope
     );
 
+    JsonObject effects = document.createNestedObject("effects");
+    serializeDelay(
+        effects.createNestedObject("delay"),
+        settings.effects.delay
+    );
+    serializeReverb(
+        effects.createNestedObject("reverb"),
+        settings.effects.reverb
+    );
+
     JsonArray oscillators = document.createNestedArray("oscillators");
     for (size_t index = 0; index < OSCILLATOR_COUNT; ++index) {
         const OscillatorSettings &source = settings.oscillators[index];
@@ -409,6 +503,11 @@ void NetworkControl::sendState() {
         oscillator["octave"] = source.octave;
         oscillator["level"] = source.level;
         oscillator["enabled"] = source.enabled;
+    }
+
+    if (document.overflowed()) {
+        sendJsonError(500, "State response exceeded JSON capacity");
+        return;
     }
 
     String response;

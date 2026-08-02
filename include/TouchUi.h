@@ -27,7 +27,8 @@ private:
         Home,
         Oscillator,
         Filter,
-        Amplitude
+        Amplitude,
+        Effects
     };
 
     enum class Slider : uint8_t {
@@ -44,7 +45,13 @@ private:
         AmplitudeAttack,
         AmplitudeDecay,
         AmplitudeSustain,
-        AmplitudeRelease
+        AmplitudeRelease,
+        DelayTime,
+        DelayFeedback,
+        DelayMix,
+        ReverbRoomSize,
+        ReverbDamping,
+        ReverbMix
     };
 
     bool loadCalibration(uint16_t *calibration);
@@ -74,6 +81,9 @@ private:
     void drawOscillator(const SynthSettings &settings);
     void drawFilter(const SynthSettings &settings);
     void drawAmplitudeEnvelope(const SynthSettings &settings);
+    void drawEffects(const SynthSettings &settings);
+    void drawDelaySlider(const DelaySettings &delay, int index);
+    void drawReverbSlider(const ReverbSettings &reverb, int index);
     void drawEnvelope(const EnvelopeSettings &envelope);
     void drawEnvelopeSlider(const EnvelopeSettings &envelope, int index);
     void drawFilterSlider(const FilterSettings &filter, int index);
@@ -130,6 +140,7 @@ private:
     Slider activeSlider_ = Slider::None;
     size_t selectedOscillator_ = 0;
     bool showFilterEnvelope_ = false;
+    bool showReverb_ = false;
     bool touchDown_ = false;
     bool touchReady_ = false;
     bool calibrationPending_ = false;

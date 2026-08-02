@@ -34,6 +34,7 @@ constexpr int SLIDER_HIT_WIDTH = 380;
 constexpr int SLIDER_ROW_HEIGHT = 44;
 constexpr int CONTROL_SPRITE_WIDTH = SCREEN_WIDTH;
 constexpr int CONTROL_SPRITE_HEIGHT = NAVIGATION_HEIGHT;
+constexpr int NAVIGATION_COUNT = 5;
 
 constexpr int FILTER_MAIN_Y[] = {90, 150, 210};
 constexpr int ENVELOPE_Y[] = {90, 133, 176, 219};
@@ -42,7 +43,8 @@ constexpr const char *NAVIGATION_LABELS[] = {
     "HOME",
     "OSC",
     "FILTER",
-    "AMP ENV"
+    "AMP",
+    "FX"
 };
 
 constexpr const char *WAVEFORM_LABELS[] = {
@@ -247,6 +249,14 @@ bool TouchUi::controlsEqual(
         left.filter.envelopeAmount == right.filter.envelopeAmount &&
         envelopeEqual(left.filter.envelope, right.filter.envelope) &&
         envelopeEqual(left.amplitudeEnvelope, right.amplitudeEnvelope) &&
+        left.effects.delay.enabled == right.effects.delay.enabled &&
+        left.effects.delay.timeMs == right.effects.delay.timeMs &&
+        left.effects.delay.feedback == right.effects.delay.feedback &&
+        left.effects.delay.mix == right.effects.delay.mix &&
+        left.effects.reverb.enabled == right.effects.reverb.enabled &&
+        left.effects.reverb.roomSize == right.effects.reverb.roomSize &&
+        left.effects.reverb.damping == right.effects.reverb.damping &&
+        left.effects.reverb.mix == right.effects.reverb.mix &&
         left.masterLevel == right.masterLevel;
 }
 
@@ -381,6 +391,9 @@ void TouchUi::draw(
         case Page::Amplitude:
             drawAmplitudeEnvelope(settings);
             break;
+        case Page::Effects:
+            drawEffects(settings);
+            break;
     }
 }
 
@@ -420,8 +433,8 @@ void TouchUi::drawHeader(const char *networkAddress) {
 }
 
 void TouchUi::drawNavigation() {
-    constexpr int navigationWidth = SCREEN_WIDTH / 4;
-    for (int index = 0; index < 4; ++index) {
+    constexpr int navigationWidth = SCREEN_WIDTH / NAVIGATION_COUNT;
+    for (int index = 0; index < NAVIGATION_COUNT; ++index) {
         drawButton(
             index * navigationWidth,
             NAVIGATION_Y,
@@ -584,6 +597,94 @@ void TouchUi::drawAmplitudeEnvelope(const SynthSettings &settings) {
     display_.setTextSize(1);
     display_.drawString("AMPLITUDE ENVELOPE", SCREEN_WIDTH / 2, 58);
     drawEnvelope(settings.amplitudeEnvelope);
+}
+
+void TouchUi::drawEffects(const SynthSettings &settings) {
+    drawButton(12, 48, 130, 38, "DELAY", !showReverb_);
+    drawButton(150, 48, 130, 38, "REVERB", showReverb_);
+
+    if (showReverb_) {
+        drawButton(
+            330,
+            48,
+            138,
+            38,
+            settings.effects.reverb.enabled ? "ENABLED" : "BYPASS",
+            settings.effects.reverb.enabled
+        );
+        for (int index = 0; index < 3; ++index) {
+            drawReverbSlider(settings.effects.reverb, index);
+        }
+        return;
+    }
+
+    drawButton(
+        330,
+        48,
+        138,
+        38,
+        settings.effects.delay.enabled ? "ENABLED" : "BYPASS",
+        settings.effects.delay.enabled
+    );
+    for (int index = 0; index < 3; ++index) {
+        drawDelaySlider(settings.effects.delay, index);
+    }
+}
+
+void TouchUi::drawDelaySlider(const DelaySettings &delay, int index) {
+    if (index == 0) {
+        char valueText[20];
+        snprintf(valueText, sizeof(valueText), "%.0f ms", delay.timeMs);
+        const float normalized = sqrtf(
+            clampUnit(
+                (delay.timeMs - SYNTH_MIN_DELAY_TIME_MS) /
+                (SYNTH_MAX_DELAY_TIME_MS - SYNTH_MIN_DELAY_TIME_MS)
+            )
+        );
+        drawSlider(FILTER_MAIN_Y[index], "TIME", valueText, normalized);
+        return;
+    }
+
+    const float value = index == 1 ? delay.feedback : delay.mix;
+    char valueText[16];
+    snprintf(
+        valueText,
+        sizeof(valueText),
+        "%d%%",
+        static_cast<int>(roundf(value * 100.0F))
+    );
+    drawSlider(
+        FILTER_MAIN_Y[index],
+        index == 1 ? "FEEDBACK" : "MIX",
+        valueText,
+        index == 1 ? value / SYNTH_MAX_DELAY_FEEDBACK : value
+    );
+}
+
+void TouchUi::drawReverbSlider(const ReverbSettings &reverb, int index) {
+    const float values[] = {
+        reverb.roomSize,
+        reverb.damping,
+        reverb.mix
+    };
+    static const char *labels[] = {
+        "ROOM",
+        "DAMPING",
+        "MIX"
+    };
+    char valueText[16];
+    snprintf(
+        valueText,
+        sizeof(valueText),
+        "%d%%",
+        static_cast<int>(roundf(values[index] * 100.0F))
+    );
+    drawSlider(
+        FILTER_MAIN_Y[index],
+        labels[index],
+        valueText,
+        values[index]
+    );
 }
 
 void TouchUi::drawEnvelope(const EnvelopeSettings &envelope) {
@@ -817,6 +918,58 @@ void TouchUi::drawChangedSettings(
         return;
     }
 
+    if (page_ == Page::Effects) {
+        if (showReverb_) {
+            const ReverbSettings &oldReverb = previous.effects.reverb;
+            const ReverbSettings &newReverb = current.effects.reverb;
+            if (oldReverb.enabled != newReverb.enabled) {
+                drawButton(
+                    330,
+                    48,
+                    138,
+                    38,
+                    newReverb.enabled ? "ENABLED" : "BYPASS",
+                    newReverb.enabled
+                );
+            }
+            const bool changed[] = {
+                oldReverb.roomSize != newReverb.roomSize,
+                oldReverb.damping != newReverb.damping,
+                oldReverb.mix != newReverb.mix
+            };
+            for (int index = 0; index < 3; ++index) {
+                if (changed[index]) {
+                    drawReverbSlider(newReverb, index);
+                }
+            }
+            return;
+        }
+
+        const DelaySettings &oldDelay = previous.effects.delay;
+        const DelaySettings &newDelay = current.effects.delay;
+        if (oldDelay.enabled != newDelay.enabled) {
+            drawButton(
+                330,
+                48,
+                138,
+                38,
+                newDelay.enabled ? "ENABLED" : "BYPASS",
+                newDelay.enabled
+            );
+        }
+        const bool changed[] = {
+            oldDelay.timeMs != newDelay.timeMs,
+            oldDelay.feedback != newDelay.feedback,
+            oldDelay.mix != newDelay.mix
+        };
+        for (int index = 0; index < 3; ++index) {
+            if (changed[index]) {
+                drawDelaySlider(newDelay, index);
+            }
+        }
+        return;
+    }
+
     const EnvelopeSettings &oldEnvelope = previous.amplitudeEnvelope;
     const EnvelopeSettings &newEnvelope = current.amplitudeEnvelope;
     const bool changed[] = {
@@ -960,9 +1113,9 @@ void TouchUi::handleTouchStart(
 ) {
     if (y >= NAVIGATION_Y) {
         const int pageIndex = constrain(
-            static_cast<int>(x) / (SCREEN_WIDTH / 4),
+            static_cast<int>(x) / (SCREEN_WIDTH / NAVIGATION_COUNT),
             0,
-            3
+            NAVIGATION_COUNT - 1
         );
         const Page selectedPage = static_cast<Page>(pageIndex);
         if (selectedPage == page_) {
@@ -1089,6 +1242,84 @@ void TouchUi::handleTouchStart(
         return;
     }
 
+    if (page_ == Page::Effects) {
+        if (hit(x, y, 12, 48, 130, 38)) {
+            if (!showReverb_) {
+                return;
+            }
+            showReverb_ = false;
+            pageDirty_ = true;
+            return;
+        }
+        if (hit(x, y, 150, 48, 130, 38)) {
+            if (showReverb_) {
+                return;
+            }
+            showReverb_ = true;
+            pageDirty_ = true;
+            return;
+        }
+
+        if (showReverb_) {
+            if (hit(x, y, 330, 48, 138, 38)) {
+                settings.effects.reverb.enabled =
+                    !settings.effects.reverb.enabled;
+                controlState_.setReverb(settings.effects.reverb);
+                return;
+            }
+            const Slider sliders[] = {
+                Slider::ReverbRoomSize,
+                Slider::ReverbDamping,
+                Slider::ReverbMix
+            };
+            for (int index = 0; index < 3; ++index) {
+                if (
+                    hit(
+                        x,
+                        y,
+                        SLIDER_HIT_LEFT,
+                        FILTER_MAIN_Y[index],
+                        SLIDER_HIT_WIDTH,
+                        SLIDER_ROW_HEIGHT
+                    )
+                ) {
+                    activeSlider_ = sliders[index];
+                    updateActiveSlider(x, settings);
+                    return;
+                }
+            }
+            return;
+        }
+
+        if (hit(x, y, 330, 48, 138, 38)) {
+            settings.effects.delay.enabled = !settings.effects.delay.enabled;
+            controlState_.setDelay(settings.effects.delay);
+            return;
+        }
+        const Slider sliders[] = {
+            Slider::DelayTime,
+            Slider::DelayFeedback,
+            Slider::DelayMix
+        };
+        for (int index = 0; index < 3; ++index) {
+            if (
+                hit(
+                    x,
+                    y,
+                    SLIDER_HIT_LEFT,
+                    FILTER_MAIN_Y[index],
+                    SLIDER_HIT_WIDTH,
+                    SLIDER_ROW_HEIGHT
+                )
+            ) {
+                activeSlider_ = sliders[index];
+                updateActiveSlider(x, settings);
+                return;
+            }
+        }
+        return;
+    }
+
     const Slider sliders[] = {
         Slider::AmplitudeAttack,
         Slider::AmplitudeDecay,
@@ -1170,6 +1401,38 @@ void TouchUi::updateActiveSlider(uint16_t x, SynthSettings &settings) {
                 settings.amplitudeEnvelope
             );
             controlState_.setAmplitudeEnvelope(settings.amplitudeEnvelope);
+            break;
+        case Slider::DelayTime:
+            settings.effects.delay.timeMs = rounded(
+                SYNTH_MIN_DELAY_TIME_MS +
+                    (SYNTH_MAX_DELAY_TIME_MS - SYNTH_MIN_DELAY_TIME_MS) *
+                    position * position,
+                1.0F
+            );
+            controlState_.setDelay(settings.effects.delay);
+            break;
+        case Slider::DelayFeedback:
+            settings.effects.delay.feedback = rounded(
+                position * SYNTH_MAX_DELAY_FEEDBACK,
+                0.0025F
+            );
+            controlState_.setDelay(settings.effects.delay);
+            break;
+        case Slider::DelayMix:
+            settings.effects.delay.mix = rounded(position, 0.0025F);
+            controlState_.setDelay(settings.effects.delay);
+            break;
+        case Slider::ReverbRoomSize:
+            settings.effects.reverb.roomSize = rounded(position, 0.0025F);
+            controlState_.setReverb(settings.effects.reverb);
+            break;
+        case Slider::ReverbDamping:
+            settings.effects.reverb.damping = rounded(position, 0.0025F);
+            controlState_.setReverb(settings.effects.reverb);
+            break;
+        case Slider::ReverbMix:
+            settings.effects.reverb.mix = rounded(position, 0.0025F);
+            controlState_.setReverb(settings.effects.reverb);
             break;
         case Slider::None:
             break;

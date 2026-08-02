@@ -1,8 +1,8 @@
 # Synthsuit
 
 ESP32 ribbon synthesizer with four oscillators, amplitude and filter ADSR
-envelopes, a bypassable low-pass filter, an external touchscreen, and a local
-web control surface.
+envelopes, a bypassable low-pass filter, delay with feedback, reverb, an
+external touchscreen, and a local web control surface.
 
 ## Configure Wi-Fi
 
@@ -62,9 +62,9 @@ calibration. An unresponsive touch controller therefore cannot prevent the
 synth from playing. Touch IRQ is optional at runtime because the UI also polls
 the controller every 100 ms when idle.
 
-The touchscreen provides home, oscillator, filter, filter-envelope, and
-amplitude-envelope controls. Changes made on the touchscreen and through the
-web interface share the same synchronized synth state.
+The touchscreen provides home, oscillator, filter, filter-envelope,
+amplitude-envelope, delay, and reverb controls. Changes made on the touchscreen
+and through the web interface share the same synchronized synth state.
 
 Frequently changing pitch, slider, button, and header components are rendered
 off-screen and transferred only after each component is complete. This avoids
@@ -88,6 +88,11 @@ Suspicious downward movement is held for four ribbon updates (about 16 ms):
 reaching the note-off threshold discards those readings, while sustained
 movement continues as a delayed downward slide. After note-off, the oscillator
 holds its last active pitch while the amplitude envelope releases.
+
+Serial diagnostics include the maximum observed audio-block render time,
+audio deadline misses, and current free heap. With effects enabled,
+`misses=0` indicates that 128-frame blocks are still completing before their
+I2S deadline.
 
 ## Run the web control surface
 
@@ -134,6 +139,20 @@ curl -X PATCH http://synthsuit.local/api/v1/state \
         "sustainLevel": 0.25,
         "releaseMs": 500
       }
+    },
+    "effects": {
+      "delay": {
+        "enabled": true,
+        "timeMs": 320,
+        "feedback": 0.4,
+        "mix": 0.3
+      },
+      "reverb": {
+        "enabled": true,
+        "roomSize": 0.6,
+        "damping": 0.35,
+        "mix": 0.2
+      }
     }
   }'
 ```
@@ -141,3 +160,6 @@ curl -X PATCH http://synthsuit.local/api/v1/state \
 Valid waveforms are `sine`, `triangle`, `sawtooth`, and `square`. Valid octave
 offsets are `-2`, `-1`, `0`, and `1`. Envelope times range from 0 to 5000 ms;
 sustain levels and filter envelope amount range from 0 to 1.
+
+Delay time ranges from 1 to 600 ms, delay feedback from 0 to 0.9, and all wet
+mix, reverb room-size, and reverb damping values range from 0 to 1.

@@ -43,6 +43,22 @@ const elements = {
     "#filter-envelope-amount-output",
   ),
   filterEnvelope: envelopeElements("filter"),
+  delayPanel: document.querySelector("#delay-panel"),
+  delayEnabled: document.querySelector("#delay-enabled"),
+  delayTime: document.querySelector("#delay-time"),
+  delayTimeOutput: document.querySelector("#delay-time-output"),
+  delayFeedback: document.querySelector("#delay-feedback"),
+  delayFeedbackOutput: document.querySelector("#delay-feedback-output"),
+  delayMix: document.querySelector("#delay-mix"),
+  delayMixOutput: document.querySelector("#delay-mix-output"),
+  reverbPanel: document.querySelector("#reverb-panel"),
+  reverbEnabled: document.querySelector("#reverb-enabled"),
+  reverbRoom: document.querySelector("#reverb-room"),
+  reverbRoomOutput: document.querySelector("#reverb-room-output"),
+  reverbDamping: document.querySelector("#reverb-damping"),
+  reverbDampingOutput: document.querySelector("#reverb-damping-output"),
+  reverbMix: document.querySelector("#reverb-mix"),
+  reverbMixOutput: document.querySelector("#reverb-mix-output"),
   oscillatorGrid: document.querySelector("#oscillator-grid"),
   oscillatorTemplate: document.querySelector("#oscillator-template"),
   saveState: document.querySelector("#save-state"),
@@ -83,6 +99,10 @@ function durationLabel(value) {
     return `${(milliseconds / 1000).toFixed(2)} s`;
   }
   return `${Math.round(milliseconds)} ms`;
+}
+
+function percentLabel(value) {
+  return `${Math.round(Number(value) * 100)}%`;
 }
 
 function renderEnvelope(controls, envelope) {
@@ -245,6 +265,26 @@ function renderState(deviceState) {
     `${Math.round(Number(deviceState.filter.envelopeAmount) * 100)}%`;
   renderEnvelope(elements.filterEnvelope, deviceState.filter.envelope);
 
+  const delay = deviceState.effects.delay;
+  elements.delayEnabled.checked = delay.enabled;
+  elements.delayPanel.classList.toggle("effect-disabled", !delay.enabled);
+  elements.delayTime.value = delay.timeMs;
+  elements.delayTimeOutput.textContent = durationLabel(delay.timeMs);
+  elements.delayFeedback.value = delay.feedback;
+  elements.delayFeedbackOutput.textContent = percentLabel(delay.feedback);
+  elements.delayMix.value = delay.mix;
+  elements.delayMixOutput.textContent = percentLabel(delay.mix);
+
+  const reverb = deviceState.effects.reverb;
+  elements.reverbEnabled.checked = reverb.enabled;
+  elements.reverbPanel.classList.toggle("effect-disabled", !reverb.enabled);
+  elements.reverbRoom.value = reverb.roomSize;
+  elements.reverbRoomOutput.textContent = percentLabel(reverb.roomSize);
+  elements.reverbDamping.value = reverb.damping;
+  elements.reverbDampingOutput.textContent = percentLabel(reverb.damping);
+  elements.reverbMix.value = reverb.mix;
+  elements.reverbMixOutput.textContent = percentLabel(reverb.mix);
+
   deviceState.oscillators.forEach((oscillator) => {
     const controls = oscillatorElements[oscillator.index];
     if (!controls) {
@@ -336,6 +376,25 @@ function schedulePatch(patch) {
       };
     }
   }
+  if (patch.effects) {
+    const pendingEffects = state.pendingPatch.effects || {};
+    state.pendingPatch.effects = {
+      ...pendingEffects,
+      ...patch.effects,
+    };
+    if (patch.effects.delay) {
+      state.pendingPatch.effects.delay = {
+        ...(pendingEffects.delay || {}),
+        ...patch.effects.delay,
+      };
+    }
+    if (patch.effects.reverb) {
+      state.pendingPatch.effects.reverb = {
+        ...(pendingEffects.reverb || {}),
+        ...patch.effects.reverb,
+      };
+    }
+  }
   if (patch.oscillators) {
     const pendingOscillators = state.pendingPatch.oscillators || [];
     patch.oscillators.forEach((update) => {
@@ -418,6 +477,64 @@ bindEnvelope(
   elements.filterEnvelope,
   (envelope) => ({ filter: { envelope } }),
 );
+
+elements.delayEnabled.addEventListener("change", () => {
+  const enabled = elements.delayEnabled.checked;
+  elements.delayPanel.classList.toggle("effect-disabled", !enabled);
+  sendPatch({ effects: { delay: { enabled } } });
+});
+
+elements.delayTime.addEventListener("input", () => {
+  elements.delayTimeOutput.textContent = durationLabel(elements.delayTime.value);
+  schedulePatch({
+    effects: { delay: { timeMs: Number(elements.delayTime.value) } },
+  });
+});
+
+elements.delayFeedback.addEventListener("input", () => {
+  elements.delayFeedbackOutput.textContent =
+    percentLabel(elements.delayFeedback.value);
+  schedulePatch({
+    effects: {
+      delay: { feedback: Number(elements.delayFeedback.value) },
+    },
+  });
+});
+
+elements.delayMix.addEventListener("input", () => {
+  elements.delayMixOutput.textContent = percentLabel(elements.delayMix.value);
+  schedulePatch({
+    effects: { delay: { mix: Number(elements.delayMix.value) } },
+  });
+});
+
+elements.reverbEnabled.addEventListener("change", () => {
+  const enabled = elements.reverbEnabled.checked;
+  elements.reverbPanel.classList.toggle("effect-disabled", !enabled);
+  sendPatch({ effects: { reverb: { enabled } } });
+});
+
+elements.reverbRoom.addEventListener("input", () => {
+  elements.reverbRoomOutput.textContent = percentLabel(elements.reverbRoom.value);
+  schedulePatch({
+    effects: { reverb: { roomSize: Number(elements.reverbRoom.value) } },
+  });
+});
+
+elements.reverbDamping.addEventListener("input", () => {
+  elements.reverbDampingOutput.textContent =
+    percentLabel(elements.reverbDamping.value);
+  schedulePatch({
+    effects: { reverb: { damping: Number(elements.reverbDamping.value) } },
+  });
+});
+
+elements.reverbMix.addEventListener("input", () => {
+  elements.reverbMixOutput.textContent = percentLabel(elements.reverbMix.value);
+  schedulePatch({
+    effects: { reverb: { mix: Number(elements.reverbMix.value) } },
+  });
+});
 
 createOscillators();
 elements.address.value = state.endpoint;

@@ -14,6 +14,8 @@ public:
     );
     void setFilter(const FilterSettings &settings);
     void setAmplitudeEnvelope(const EnvelopeSettings &settings);
+    void setDelay(const DelaySettings &settings);
+    void setReverb(const ReverbSettings &settings);
     void setMasterLevel(float level);
     Waveform cycleWaveform(size_t oscillatorIndex);
 

@@ -121,6 +121,52 @@ void ControlState::setAmplitudeEnvelope(const EnvelopeSettings &settings) {
     portEXIT_CRITICAL(&mux_);
 }
 
+void ControlState::setDelay(const DelaySettings &settings) {
+    DelaySettings constrained = settings;
+    constrained.timeMs = constrain(
+        constrained.timeMs,
+        SYNTH_MIN_DELAY_TIME_MS,
+        SYNTH_MAX_DELAY_TIME_MS
+    );
+    constrained.feedback = constrain(
+        constrained.feedback,
+        SYNTH_MIN_LEVEL,
+        SYNTH_MAX_DELAY_FEEDBACK
+    );
+    constrained.mix = constrain(
+        constrained.mix,
+        SYNTH_MIN_LEVEL,
+        1.0F
+    );
+
+    portENTER_CRITICAL(&mux_);
+    settings_.effects.delay = constrained;
+    portEXIT_CRITICAL(&mux_);
+}
+
+void ControlState::setReverb(const ReverbSettings &settings) {
+    ReverbSettings constrained = settings;
+    constrained.roomSize = constrain(
+        constrained.roomSize,
+        SYNTH_MIN_LEVEL,
+        1.0F
+    );
+    constrained.damping = constrain(
+        constrained.damping,
+        SYNTH_MIN_LEVEL,
+        1.0F
+    );
+    constrained.mix = constrain(
+        constrained.mix,
+        SYNTH_MIN_LEVEL,
+        1.0F
+    );
+
+    portENTER_CRITICAL(&mux_);
+    settings_.effects.reverb = constrained;
+    portEXIT_CRITICAL(&mux_);
+}
+
 void ControlState::setMasterLevel(float level) {
     portENTER_CRITICAL(&mux_);
     settings_.masterLevel = constrain(

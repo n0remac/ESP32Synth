@@ -45,6 +45,18 @@ SynthSettings makeDefaultSynthSettings() {
         0.75F,
         300.0F
     };
+    settings.effects.delay = {
+        false,
+        250.0F,
+        0.35F,
+        0.25F
+    };
+    settings.effects.reverb = {
+        false,
+        0.55F,
+        0.35F,
+        0.20F
+    };
     settings.baseFrequencyHz = 110.0F;
     settings.masterLevel = 0.12F;
     settings.gate = false;

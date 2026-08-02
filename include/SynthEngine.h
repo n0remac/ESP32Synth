@@ -2,6 +2,8 @@
 
 #include <driver/i2s.h>
 
+#include "DelayEffect.h"
+#include "ReverbEffect.h"
 #include "SynthTypes.h"
 
 class SynthEngine {
@@ -45,6 +47,8 @@ private:
 
     int sampleRate_;
     int blockFrames_;
+    DelayEffect delayEffect_;
+    ReverbEffect reverbEffect_;
     float phases_[OSCILLATOR_COUNT] = {};
     float smoothedOscillatorLevels_[OSCILLATOR_COUNT] = {};
     EnvelopeState amplitudeEnvelope_;

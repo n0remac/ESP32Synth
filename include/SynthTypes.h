@@ -11,6 +11,9 @@ constexpr float SYNTH_MAX_MASTER_LEVEL = 0.5F;
 constexpr float SYNTH_MIN_FILTER_CUTOFF_HZ = 40.0F;
 constexpr float SYNTH_MAX_FILTER_CUTOFF_HZ = 18000.0F;
 constexpr float SYNTH_MAX_ENVELOPE_TIME_MS = 5000.0F;
+constexpr float SYNTH_MIN_DELAY_TIME_MS = 1.0F;
+constexpr float SYNTH_MAX_DELAY_TIME_MS = 600.0F;
+constexpr float SYNTH_MAX_DELAY_FEEDBACK = 0.90F;
 
 enum class Waveform : uint8_t {
     Sine,
@@ -42,10 +45,30 @@ struct FilterSettings {
     EnvelopeSettings envelope;
 };
 
+struct DelaySettings {
+    bool enabled;
+    float timeMs;
+    float feedback;
+    float mix;
+};
+
+struct ReverbSettings {
+    bool enabled;
+    float roomSize;
+    float damping;
+    float mix;
+};
+
+struct EffectsSettings {
+    DelaySettings delay;
+    ReverbSettings reverb;
+};
+
 struct SynthSettings {
     OscillatorSettings oscillators[OSCILLATOR_COUNT];
     FilterSettings filter;
     EnvelopeSettings amplitudeEnvelope;
+    EffectsSettings effects;
     float baseFrequencyHz;
     float masterLevel;
     bool gate;

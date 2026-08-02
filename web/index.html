@@ -124,7 +124,7 @@
           <div class="signal-path" aria-label="Signal path">
             <span>OSC × 4</span><i></i><span>MIX</span><i></i>
             <span class="active filter-path-label">LPF</span><i></i>
-            <span>AMP ADSR</span><i></i><span>OUT</span>
+            <span>AMP ADSR</span><i></i><span>FX</span><i></i><span>OUT</span>
           </div>
         </div>
         <div class="filter-controls">
@@ -187,6 +187,75 @@
             <span><b>RELEASE</b><output id="filter-release-output">400 ms</output></span>
             <input id="filter-release" type="range" min="0" max="5000" step="10" value="400">
           </label>
+        </div>
+      </section>
+
+      <section class="effects-panel" aria-labelledby="effects-heading">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">POST-VOICE PROCESSING</p>
+            <h2 id="effects-heading">DELAY + REVERB</h2>
+          </div>
+          <p>
+            Delay adds timed echoes with controlled feedback. Reverb places
+            the delayed signal into a damped virtual room before master output.
+          </p>
+        </div>
+
+        <div class="effects-grid">
+          <article id="delay-panel" class="effect-card effect-disabled">
+            <div class="module-title-row">
+              <div>
+                <p class="eyebrow">ECHO NETWORK</p>
+                <h3>DELAY</h3>
+              </div>
+              <label class="power-toggle module-toggle">
+                <input id="delay-enabled" type="checkbox">
+                <span>ON</span>
+              </label>
+            </div>
+            <div class="effect-controls">
+              <label class="large-slider">
+                <span><b>TIME</b><output id="delay-time-output">250 ms</output></span>
+                <input id="delay-time" type="range" min="1" max="600" step="1" value="250">
+              </label>
+              <label class="large-slider">
+                <span><b>FEEDBACK</b><output id="delay-feedback-output">35%</output></span>
+                <input id="delay-feedback" type="range" min="0" max="0.9" step="0.005" value="0.35">
+              </label>
+              <label class="large-slider">
+                <span><b>MIX</b><output id="delay-mix-output">25%</output></span>
+                <input id="delay-mix" type="range" min="0" max="1" step="0.005" value="0.25">
+              </label>
+            </div>
+          </article>
+
+          <article id="reverb-panel" class="effect-card effect-disabled">
+            <div class="module-title-row">
+              <div>
+                <p class="eyebrow">DIFFUSION NETWORK</p>
+                <h3>REVERB</h3>
+              </div>
+              <label class="power-toggle module-toggle">
+                <input id="reverb-enabled" type="checkbox">
+                <span>ON</span>
+              </label>
+            </div>
+            <div class="effect-controls">
+              <label class="large-slider">
+                <span><b>ROOM</b><output id="reverb-room-output">55%</output></span>
+                <input id="reverb-room" type="range" min="0" max="1" step="0.005" value="0.55">
+              </label>
+              <label class="large-slider">
+                <span><b>DAMPING</b><output id="reverb-damping-output">35%</output></span>
+                <input id="reverb-damping" type="range" min="0" max="1" step="0.005" value="0.35">
+              </label>
+              <label class="large-slider">
+                <span><b>MIX</b><output id="reverb-mix-output">20%</output></span>
+                <input id="reverb-mix" type="range" min="0" max="1" step="0.005" value="0.20">
+              </label>
+            </div>
+          </article>
         </div>
       </section>
 

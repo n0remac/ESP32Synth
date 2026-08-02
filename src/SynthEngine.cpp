@@ -12,11 +12,29 @@ constexpr float MIN_FILTER_Q = 0.5F;
 constexpr float MAX_FILTER_Q = 12.0F;
 constexpr float MAX_FILTER_ENVELOPE_OCTAVES = 8.0F;
 
+static_assert(
+    SYNTH_MAX_DELAY_TIME_MS <= DelayEffect::MAX_DELAY_MS,
+    "Synth delay setting exceeds the allocated delay buffer"
+);
+
+float limitOutput(float value) {
+    const float magnitude = fabsf(value);
+    if (magnitude <= 0.9F) {
+        return value;
+    }
+
+    const float excess = magnitude - 0.9F;
+    const float limited = 0.9F + excess / (1.0F + 10.0F * excess);
+    return value < 0.0F ? -limited : limited;
+}
+
 }  // namespace
 
 SynthEngine::SynthEngine(int sampleRate, int blockFrames)
     : sampleRate_(sampleRate),
-      blockFrames_(blockFrames) {
+      blockFrames_(blockFrames),
+      delayEffect_(sampleRate),
+      reverbEffect_(sampleRate) {
     reset();
 }
 
@@ -33,6 +51,8 @@ void SynthEngine::reset() {
     smoothedFilterMix_ = 1.0F;
     filterZ1_ = 0.0F;
     filterZ2_ = 0.0F;
+    delayEffect_.reset();
+    reverbEffect_.reset();
     updateFilter(smoothedCutoffHz_, smoothedResonance_);
 }
 
@@ -279,21 +299,36 @@ void SynthEngine::render(
             mixedSample +
             smoothedFilterMix_ * (filteredSample - mixedSample);
 
-        smoothedMasterLevel_ +=
-            masterCoefficient *
-            (settings.masterLevel - smoothedMasterLevel_);
         const float amplitudeEnvelope = advanceEnvelope(
             amplitudeEnvelope_,
             settings.amplitudeEnvelope
         );
         advanceEnvelope(filterEnvelope_, settings.filter.envelope);
 
-        const float output =
-            constrain(
-                filterOutput * amplitudeEnvelope * smoothedMasterLevel_,
-                -1.0F,
-                1.0F
-            );
+        const float voiceOutput = filterOutput * amplitudeEnvelope;
+        const DelaySettings &delay = settings.effects.delay;
+        const float delayOutput = delayEffect_.process(
+            voiceOutput,
+            delay.enabled,
+            delay.timeMs,
+            delay.feedback,
+            delay.mix
+        );
+        const ReverbSettings &reverb = settings.effects.reverb;
+        const float reverbOutput = reverbEffect_.process(
+            delayOutput,
+            reverb.enabled,
+            reverb.roomSize,
+            reverb.damping,
+            reverb.mix
+        );
+
+        smoothedMasterLevel_ +=
+            masterCoefficient *
+            (settings.masterLevel - smoothedMasterLevel_);
+        const float output = limitOutput(
+            reverbOutput * smoothedMasterLevel_
+        );
         const int16_t sample =
             static_cast<int16_t>(output * 32767.0F);
 

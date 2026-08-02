@@ -2,10 +2,10 @@
 
 Synthsuit is firmware for a LilyGo T-Display built around an ESP32. It reads a
 ribbon controller, generates a four-oscillator synthesizer voice with amplitude
-and filter ADSR envelopes, sends stereo samples to an I2S amplifier, provides a
-touchscreen control surface, and exposes the synthesizer controls over a local
-HTTP API. A separate static web application provides a browser-based control
-surface for that API.
+and filter ADSR envelopes, applies delay and reverb, sends stereo samples to an
+I2S amplifier, provides a touchscreen control surface, and exposes the
+synthesizer controls over a local HTTP API. A separate static web application
+provides a browser-based control surface for that API.
 
 ## Where the program starts
 
@@ -18,9 +18,10 @@ called by Arduino is [`setup()` in `src/main.cpp`](src/main.cpp#L291).
 1. Initializes serial output, the ribbon input, and the hardware button.
 2. Initializes the display and loads any stored touch calibration.
 3. Configures the I2S audio output.
-4. Starts the audio task and plays a short startup tone.
-5. Starts the ribbon, UI, and network tasks. A calibration explicitly requested
-   with the hardware button runs from the UI task after audio startup.
+4. Starts the ribbon, UI, and network tasks so controls and the first display
+   page are available before audio rendering begins.
+5. Starts the high-priority audio task. A calibration explicitly requested with
+   the hardware button runs from the UI task.
 
 The Arduino [`loop()` function](src/main.cpp#L378) is intentionally idle. It
 sleeps because all recurring runtime work belongs to dedicated FreeRTOS tasks.
@@ -43,7 +44,9 @@ flowchart LR
 
     State --> AudioTask["audioTask"]
     AudioTask --> Engine["SynthEngine"]
-    Engine --> I2S["I2S amplifier output"]
+    Engine --> Delay["DelayEffect"]
+    Delay --> Reverb["ReverbEffect"]
+    Reverb --> I2S["I2S amplifier output"]
 
     State --> UiTask
     Reading --> UiTask
@@ -100,6 +103,8 @@ between the rest of the firmware:
 - Per-oscillator waveform, octave, level, and enabled state.
 - Amplitude and filter ADSR settings.
 - Shared filter bypass, cutoff, resonance, and envelope amount.
+- Delay enable, time, feedback, and wet mix.
+- Reverb enable, room size, damping, and wet mix.
 - Base pitch, master level, and gate state.
 
 [`src/SynthTypes.cpp`](src/SynthTypes.cpp#L5) supplies the default synthesizer
@@ -119,8 +124,8 @@ supports several focused update paths:
 - The physical button cycles an oscillator waveform through
   `cycleWaveform()`.
 - The touchscreen and network API use focused setters for oscillator, filter,
-  envelope, and master-level changes so unrelated concurrent updates are not
-  overwritten.
+  envelope, delay, reverb, and master-level changes so unrelated concurrent
+  updates are not overwritten.
 
 Consumers call [`snapshot()`](src/ControlState.cpp#L7) to get a consistent copy
 without retaining the lock while doing audio, UI, or network work.
@@ -142,11 +147,12 @@ press must also remain above the gate threshold for three consecutive samples,
 which prevents a single display or touch transient from triggering a note.
 
 The home page shows pitch, gate, and master level. Other pages edit all four
-oscillators, filter cutoff/resonance/bypass, filter ADSR, and amplitude ADSR.
-The UI writes directly to `ControlState`; it does not make HTTP requests back
-to the device. Reusable sprites buffer dynamic pitch, slider, button, and
-header components so partial updates reach the LCD as complete images rather
-than visible erase-and-redraw sequences.
+oscillators, filter cutoff/resonance/bypass, filter ADSR, amplitude ADSR, delay,
+and reverb. The FX page has Delay and Reverb subpages. The UI writes directly
+to `ControlState`; it does not make HTTP requests back to the device. Reusable
+sprites buffer dynamic pitch, slider, button, and header components so partial
+updates reach the LCD as complete images rather than visible erase-and-redraw
+sequences.
 
 ### `SynthEngine`: audio generation
 
@@ -160,11 +166,26 @@ point is [`render()`](src/SynthEngine.cpp#L167), which:
 4. Modulates the cutoff with the filter envelope and passes the mix through a
    resonant biquad low-pass filter.
 5. Smoothly blends between filtered and bypassed signals.
-6. Applies the amplitude envelope and master level.
-7. Copies each output sample to the left and right I2S channels.
+6. Applies the amplitude envelope.
+7. Processes delay, including its bounded feedback loop.
+8. Processes the damped comb/all-pass reverb network.
+9. Applies master level and final output limiting.
+10. Copies each output sample to the left and right I2S channels.
 
 The engine does not read hardware or mutate `ControlState`; it renders only
 from the settings snapshot passed by `audioTask()`.
+
+[`DelayEffect`](include/DelayEffect.h) uses a fixed 600 ms, full-rate,
+16-bit circular buffer with fractional reads and smoothed parameters.
+[`ReverbEffect`](include/ReverbEffect.h) uses four parallel damped comb filters
+and two serial all-pass filters with 16-bit delay lines. Both modules allocate
+all audio memory statically and are tested independently of Arduino.
+
+Host regression tests in `test/test_delay_effect.cpp` and
+`test/test_reverb_effect.cpp` verify timing, feedback decay, bypass, reset,
+finite output, and reverb-tail behavior. Firmware serial diagnostics report
+maximum audio render time, missed 128-frame deadlines, and free heap for
+hardware validation with Wi-Fi and the display active.
 
 ### `NetworkControl`: Wi-Fi and device API
 
@@ -199,7 +220,7 @@ The `web/` directory is a static application and is not embedded in the
 firmware:
 
 - [`web/index.html`](web/index.html#L13) defines connection controls,
-  instrument readouts, both ADSR panels, filter controls and bypass, and the
+  instrument readouts, both ADSR panels, filter and effect controls, and the
   oscillator-card template.
 - [`web/styles.css`](web/styles.css#L1) contains the visual design.
 - [`web/app.js`](web/app.js#L1) contains all client behavior.
